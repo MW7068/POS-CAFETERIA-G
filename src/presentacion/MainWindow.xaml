@@ -1072,7 +1072,7 @@
 
         <!-- ==================== MODAL 4: COBRAR (CON PROPINA EN TARJETA, RENIEC Y SUNAT) ==================== -->
         <Grid x:Name="ModalCheckoutOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="550" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border Width="670" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,14">
                         <StackPanel>
@@ -1083,19 +1083,26 @@
                                 Background="Transparent" BorderThickness="0" FontSize="16" FontWeight="Bold" Cursor="Hand"/>
                     </Grid>
 
-                    <TextBlock Text="TIPO DE COMPROBANTE *" FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
+                    <TextBlock Text="TIPO DE REGISTRO *" FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
                     <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="12"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <RadioButton x:Name="RbBoleta" Grid.Column="0" Content="🧾 Boleta de Venta" IsChecked="True"
+                        <RadioButton x:Name="RbBoleta" GroupName="CheckoutDoc" Grid.Column="0" Content="🧾 Boleta de Venta" IsChecked="True"
                                      Checked="ComprobanteType_Changed" FontWeight="Bold" FontSize="14" VerticalContentAlignment="Center"/>
-                        <RadioButton x:Name="RbFactura" Grid.Column="2" Content="🏢 Factura Electrónica"
+                        <RadioButton x:Name="RbFactura" GroupName="CheckoutDoc" Grid.Column="2" Content="🏢 Factura Electrónica"
+                                     Checked="ComprobanteType_Changed" FontWeight="Bold" FontSize="14" VerticalContentAlignment="Center"/>
+                        <RadioButton x:Name="RbVentaInterna" Grid.Column="4" GroupName="CheckoutDoc" Content="Venta Interna"
                                      Checked="ComprobanteType_Changed" FontWeight="Bold" FontSize="14" VerticalContentAlignment="Center"/>
                     </Grid>
 
+                    <Border x:Name="PanelVentaInterna" Visibility="Collapsed" Background="#FEF2F2" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                        <TextBlock Text="Registro administrativo sin valor fiscal. No sustituye el comprobante obligatorio." TextWrapping="Wrap"/>
+                    </Border>
                     <!-- Panel Campos Boleta + Botón RENIEC -->
                     <StackPanel x:Name="PanelBoletaFields" Visibility="Visible" Margin="0,0,0,12">
                         <Grid Margin="0,0,0,8">
@@ -1214,7 +1221,7 @@
                             <ColumnDefinition Width="1.5*"/>
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Content="Volver" Click="BtnCloseCheckoutModal_Click" Style="{StaticResource OutlineRedButtonStyle}" Height="42"/>
-                        <Button Grid.Column="2" Content="Confirmar y Emitir Comprobante" Click="BtnConfirmarPagoFinal_Click" Style="{StaticResource RedButtonStyle}" Height="42" FontSize="14"/>
+                        <Button x:Name="BtnConfirmarPago" Grid.Column="2" Content="Confirmar y registrar comprobante" Click="BtnConfirmarPagoFinal_Click" Style="{StaticResource RedButtonStyle}" Height="42" FontSize="14"/>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -1226,7 +1233,7 @@
                 <StackPanel>
                     <Grid Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="📄 Comprobante Electrónico Emitido" FontSize="18" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
+                            <TextBlock x:Name="TxtReceiptTitle" Text="Registro local generado" FontSize="18" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
                             <TextBlock Text="Listo para imprimir o exportar en formato PDF" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
                         </StackPanel>
                         <Button Content="✕" Click="BtnCloseInvoicePreview_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
@@ -1258,7 +1265,7 @@
 
         <!-- ==================== MODAL 5: PANEL PRINCIPAL DE GERENCIA (MENÚ DE BOTONES) ==================== -->
         <Grid x:Name="ModalGerenciaOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="760" Background="White" CornerRadius="16" Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border Width="1020" Background="White" CornerRadius="16" Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,18">
                         <StackPanel>
@@ -1297,7 +1304,7 @@
                     </UniformGrid>
 
                     <TextBlock Text="REPORTES DEL SISTEMA" FontSize="11.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="8,0,0,4"/>
-                    <UniformGrid Columns="3">
+                    <UniformGrid Columns="4">
                         <Button Click="BtnOpenWinRepComprobantes_Click" Style="{StaticResource GerenciaMenuCardButtonStyle}">
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock Text="🧾" FontSize="30" HorizontalAlignment="Center"/>
@@ -1306,6 +1313,13 @@
                             </StackPanel>
                         </Button>
 
+                        <Button Click="BtnOpenWinRepInternas_Click" Style="{StaticResource GerenciaMenuCardButtonStyle}">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="🧾" FontSize="30" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Ventas Internas" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextDark}" HorizontalAlignment="Center" Margin="0,6,0,2"/>
+                                <TextBlock Text="Cuentas y numeración interna" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="BtnOpenWinRepProductos_Click" Style="{StaticResource GerenciaMenuCardButtonStyle}">
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock Text="🏆" FontSize="30" HorizontalAlignment="Center"/>
@@ -1551,6 +1565,7 @@
                             <TextBlock Text="🧾 Venta de Boleta o Factura" FontSize="19" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
                             <TextBlock Text="Detalle de comprobantes emitidos con serie, tipo de pago, propina y suma total" FontSize="12" Foreground="{StaticResource TextMuted}"/>
                         </StackPanel>
+                        <Button Content="Descargar Excel" Click="BtnExportComprobantes_Click" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,35,0" Padding="10,5" Style="{StaticResource RedButtonStyle}"/>
                         <Button Content="✕" Click="BtnCloseWinRepComprobantes_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Background="Transparent" BorderThickness="0" FontSize="18" FontWeight="Bold" Cursor="Hand"/>
                     </Grid>
@@ -1561,7 +1576,7 @@
                             <DataGridTextColumn Header="Fecha / Hora" Binding="{Binding DateFormatted}" Width="120"/>
                             <DataGridTextColumn Header="Tipo" Binding="{Binding DocType}" Width="80"/>
                             <DataGridTextColumn Header="Serie - N°" Binding="{Binding SerieCorrelativo}" Width="115"/>
-                            <DataGridTextColumn Header="DNI / RUC" Binding="{Binding DocNumber}" Width="100"/>
+                            <DataGridTextColumn Header="Documento" Binding="{Binding DocNumber}" Width="100"/>
                             <DataGridTextColumn Header="Cliente / Razón Social" Binding="{Binding ClientName}" Width="*"/>
                             <DataGridTextColumn Header="Pago" Binding="{Binding PaymentMethod}" Width="90"/>
                             <DataGridTextColumn Header="Consumo" Binding="{Binding TotalFormatted}" Width="85"/>
@@ -1594,6 +1609,64 @@
             </Border>
         </Grid>
 
+        <Grid x:Name="ModalWinRepInternasOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
+            <Border Width="940" Height="530" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="🧾 Ventas Internas" FontSize="19" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
+                            <TextBlock Text="Registros administrativos sin valor fiscal" FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                        </StackPanel>
+                        <Button Content="Descargar Excel" Click="BtnExportInternas_Click" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,35,0" Padding="10,5" Style="{StaticResource RedButtonStyle}"/>
+                        <Button Content="✕" Click="BtnCloseWinRepInternas_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Background="Transparent" BorderThickness="0" FontSize="18" FontWeight="Bold" Cursor="Hand"/>
+                    </Grid>
+
+                    <DataGrid x:Name="DgInternas" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="White" BorderBrush="#E5E7EB" RowHeight="32" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Fecha / Hora" Binding="{Binding DateFormatted}" Width="120"/>
+                            <DataGridTextColumn Header="Tipo" Binding="{Binding DocType}" Width="80"/>
+                            <DataGridTextColumn Header="Serie - N°" Binding="{Binding SerieCorrelativo}" Width="115"/>
+                            <DataGridTextColumn Header="Documento" Binding="{Binding DocNumber}" Width="100"/>
+                            <DataGridTextColumn Header="Cliente / Razón Social" Binding="{Binding ClientName}" Width="*"/>
+                            <DataGridTextColumn Header="Pago" Binding="{Binding PaymentMethod}" Width="90"/>
+                            <DataGridTextColumn Header="Consumo" Binding="{Binding TotalFormatted}" Width="85"/>
+                            <DataGridTextColumn Header="Propina" Binding="{Binding TipFormatted}" Width="80"/>
+                            <DataGridTextColumn Header="Cobrado" Binding="{Binding GrandTotalFormatted}" Width="90"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Border Grid.Row="2" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1.5" CornerRadius="10" Padding="14" Margin="0,12,0,0">
+                        <UniformGrid Columns="4">
+                            <StackPanel>
+                                <TextBlock Text="Cantidad de registros:" FontSize="11.5" Foreground="#6B7280" FontWeight="Bold"/>
+                                <TextBlock x:Name="TxtInternasCantidad" Text="0" FontSize="16" FontWeight="Bold" Foreground="#1F2937"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Total consumo:" FontSize="11.5" Foreground="#6B7280" FontWeight="Bold"/>
+                                <TextBlock x:Name="TxtInternasConsumo" Text="S/ 0.00" FontSize="16" FontWeight="Bold" Foreground="#1F2937"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Total Propinas (Tarjeta):" FontSize="11.5" Foreground="#059669" FontWeight="Bold"/>
+                                <TextBlock x:Name="TxtInternasPropinas" Text="S/ 0.00" FontSize="16" FontWeight="Bold" Foreground="#059669"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="SUMA TOTAL GENERAL:" FontSize="11.5" Foreground="#B91C1C" FontWeight="Bold"/>
+                                <TextBlock x:Name="TxtInternasTotal" Text="S/ 0.00" FontSize="18" FontWeight="ExtraBold" Foreground="#DC2626"/>
+                            </StackPanel>
+                        </UniformGrid>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
         <!-- ==================== VENTANA E: DETALLES DE VENTA (PRODUCTOS VENDIDOS) ==================== -->
         <Grid x:Name="ModalWinRepProductosOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
             <Border Width="760" Height="480" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1608,6 +1681,7 @@
                             <TextBlock Text="🏆 Detalles de Venta" FontSize="19" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
                             <TextBlock Text="Ranking de productos vendidos ordenados por demanda e ingresos" FontSize="12" Foreground="{StaticResource TextMuted}"/>
                         </StackPanel>
+                        <Button Content="Descargar Excel" Click="BtnExportProductos_Click" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,35,0" Padding="10,5" Style="{StaticResource RedButtonStyle}"/>
                         <Button Content="✕" Click="BtnCloseWinRepProductos_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Background="Transparent" BorderThickness="0" FontSize="18" FontWeight="Bold" Cursor="Hand"/>
                     </Grid>
@@ -1639,6 +1713,7 @@
                             <TextBlock Text="📋 Cierre de Caja - Historial" FontSize="19" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
                             <TextBlock Text="Registro de cierres de caja realizados en los turnos respectivos" FontSize="12" Foreground="{StaticResource TextMuted}"/>
                         </StackPanel>
+                        <Button Content="Descargar Excel" Click="BtnExportCierres_Click" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,35,0" Padding="10,5" Style="{StaticResource RedButtonStyle}"/>
                         <Button Content="✕" Click="BtnCloseWinRepCierres_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Background="Transparent" BorderThickness="0" FontSize="18" FontWeight="Bold" Cursor="Hand"/>
                     </Grid>
