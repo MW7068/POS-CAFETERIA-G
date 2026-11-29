@@ -200,7 +200,7 @@ public class Pbi04ReportesQaTests
                     MetodoPago.Efectivo, 18.00m, "Reembolso por anulación", ventaId: ventaId,
                     observacion: "Cliente canceló pedido");
 
-                ctx1.CajaMovimientos.AddRange(ingresoVenta, reembolso);
+                ctx1.MovimientosCaja.AddRange(ingresoVenta, reembolso);
                 ctx1.SaveChanges();
             }
 
@@ -211,7 +211,7 @@ public class Pbi04ReportesQaTests
                     .Include(v => v.Detalles)
                     .Single(v => v.Id == ventaId);
 
-                var movimientos = ctx2.CajaMovimientos
+                var movimientos = ctx2.MovimientosCaja
                     .AsNoTracking()
                     .Where(m => m.VentaId == ventaId)
                     .ToList();
@@ -272,10 +272,10 @@ public class Pbi04ReportesQaTests
                     cajaId, usuario.Id, TipoMovimientoCaja.Egreso, OrigenMovimientoCaja.Gasto,
                     MetodoPago.Efectivo, 10.00m, "Compra hielo");
 
-                ctx1.CajaMovimientos.AddRange(movEfectivoIngreso, movTarjetaIngreso, movEfectivoEgreso);
+                ctx1.MovimientosCaja.AddRange(movEfectivoIngreso, movTarjetaIngreso, movEfectivoEgreso);
                 ctx1.SaveChanges();
 
-                var movimientosTurno = ctx1.CajaMovimientos.Where(m => m.CajaId == cajaId).ToList();
+                var movimientosTurno = ctx1.MovimientosCaja.Where(m => m.CajaId == cajaId).ToList();
                 caja.Cerrar(montoContado: 115.00m, movimientosTurno, "Faltante de S/ 5.00");
                 ctx1.SaveChanges();
             }
@@ -305,3 +305,4 @@ public class Pbi04ReportesQaTests
         }
     }
 }
+
