@@ -28,7 +28,13 @@ namespace CafeDeMamaOliPOS
 
         private List<Product> _allProducts = new List<Product>();
 
-        private string _currentCategory = "Cafés";
+        private string _currentCategory = string.Empty;
+        private readonly ISesionLocalServicio _servicioAutenticacion;
+        private readonly IGestionCatalogoServicio _servicioCatalogo;
+        private SesionUsuarioDto? _sesion;
+        private bool _operacionCatalogo;
+        private bool _procesandoLogin;
+        private bool EsAdministrador => _sesion?.Rol == "Administrador";
 
         private ObservableCollection<SaleSession> _saleSessions =
             new ObservableCollection<SaleSession>();
@@ -109,11 +115,15 @@ namespace CafeDeMamaOliPOS
         // CONSTRUCTOR PRINCIPAL
         // =====================================================
 
-        public MainWindow()
+        public MainWindow(ISesionLocalServicio autenticacion, IGestionCatalogoServicio catalogo)
         {
+            _servicioAutenticacion = autenticacion ?? throw new ArgumentNullException(nameof(autenticacion));
+            _servicioCatalogo = catalogo ?? throw new ArgumentNullException(nameof(catalogo));
             InitializeComponent();
 
-            LoadSalesState();
+            // Corte parcial explícito: no abrir ni escribir ventas.json.
+            // Las operaciones comerciales quedan bloqueadas hasta integrar ventas/caja.
+            _stateReady = false;
             InitializeFirstSession();
             FilterProducts();
             HighlightSelectedCategoryButton();
@@ -223,45 +233,60 @@ namespace CafeDeMamaOliPOS
             AttemptLogin();
         }
 
-        private void AttemptLogin()
+        private async void AttemptLogin()
         {
-            string user = TxtLoginUser.Text.Trim().ToLower();
-            string pass = PwdLoginPassword.Password.Trim();
-
-            if ((user == "admin" || user == "cajero") &&
-                (pass == "1234" ||
-                 pass.Equals("oli123",
-                     StringComparison.OrdinalIgnoreCase)))
+            if (_procesandoLogin || _operacionCatalogo) return;
+            _procesandoLogin = true;
+            try
             {
-                string displayUser =
-                    char.ToUpper(user[0]) + user.Substring(1);
-
-                TxtLoggedUserName.Text = displayUser;
-
-                TxtLoggedUserInitials.Text =
-                    displayUser.Substring(0, 2).ToUpper();
-
-                VirtualKeypadPanel.Visibility =
-                    Visibility.Collapsed;
-
-                LoginScreenOverlay.Visibility =
-                    Visibility.Collapsed;
+                var resultado = await _servicioAutenticacion.IniciarSesionAsync(
+                    new CredencialesIngreso(TxtLoginUser.Text.Trim(), PwdLoginPassword.Password));
+                if (!resultado.Exitoso || resultado.Valor == null)
+                {
+                    TxtLoginError.Text = resultado.Error?.Mensaje ?? "No se pudo autenticar.";
+                    BorderLoginError.Visibility = Visibility.Visible;
+                    return;
+                }
+                _sesion = resultado.Valor;
+                if (!await LoadCatalogAsync())
+                {
+                    _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
+                    _sesion = null;
+                    return;
+                }
+                string nombre = _sesion.NombreUsuario;
+                TxtLoggedUserName.Text = nombre;
+                TxtLoggedUserInitials.Text = nombre.Substring(0, Math.Min(2, nombre.Length)).ToUpperInvariant();
+                BorderLoginError.Visibility = Visibility.Collapsed;
+                VirtualKeypadPanel.Visibility = Visibility.Collapsed;
+                LoginScreenOverlay.Visibility = Visibility.Collapsed;
             }
-            else
+            catch (Exception ex)
             {
-                TxtLoginError.Text =
-                    "Usuario o contraseña incorrectos.";
-
-                BorderLoginError.Visibility =
-                    Visibility.Visible;
-
+                if (_sesion != null) _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
+                _sesion = null;
+                TxtLoginError.Text = "No se pudo iniciar sesión.";
+                BorderLoginError.Visibility = Visibility.Visible;
+                MessageBox.Show(ex.Message, "Inicio de sesión", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
                 PwdLoginPassword.Password = string.Empty;
+                _procesandoLogin = false;
             }
         }
 
         private void BtnLogout_Click(
             object sender, RoutedEventArgs e)
         {
+            if (_operacionCatalogo || _procesandoLogin) return;
+            if (_sesion != null) _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
+            _sesion = null;
+            _allProducts.Clear();
+            _saleSessions.Clear();
+            InitializeFirstSession();
+            FilterProducts();
+            ModalAddProductOverlay.Visibility = Visibility.Collapsed;
             TxtLoginUser.Text = string.Empty;
             PwdLoginPassword.Password = string.Empty;
 
@@ -276,101 +301,76 @@ namespace CafeDeMamaOliPOS
         // CATÁLOGO DE PRODUCTOS
         // =====================================================
 
-        private void LoadCatalog()
+        private async Task<bool> LoadCatalogAsync()
         {
-            _allProducts = new List<Product>
+            if (_sesion == null) return false;
+            try
             {
-                new Product
+                var productos = await _servicioCatalogo.ConsultarCatalogoAsync(
+                    new FiltroCatalogoRequest(null, null, SoloActivos: !EsAdministrador));
+                var categorias = await _servicioCatalogo.ListarCategoriasAsync();
+                if (!productos.Exitoso || productos.Valor == null ||
+                    !categorias.Exitoso || categorias.Valor == null)
                 {
-                    Id = 1,
-                    Name = "Café Pasado de Mamá Oli",
-                    Price = 8.50m,
-                    Category = "Cafés",
-                    Icon = "☕",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 2,
-                    Name = "Moca / Chocolate Caliente",
-                    Price = 11.00m,
-                    Category = "Cafés",
-                    Icon = "🍫",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 3,
-                    Name = "Latte Caramelo",
-                    Price = 10.50m,
-                    Category = "Cafés",
-                    Icon = "🥤",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 4,
-                    Name = "Espresso Doble",
-                    Price = 7.00m,
-                    Category = "Cafés",
-                    Icon = "☕",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 5,
-                    Name = "Capuchino Vainilla",
-                    Price = 9.50m,
-                    Category = "Cafés",
-                    Icon = "🥛",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 6,
-                    Name = "Jugo de Naranja Natural",
-                    Price = 8.00m,
-                    Category = "Bebidas",
-                    Icon = "🍊",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 7,
-                    Name = "Limonada Frozen",
-                    Price = 9.00m,
-                    Category = "Bebidas",
-                    Icon = "🍋",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 8,
-                    Name = "Costillas a la Parrilla",
-                    Price = 28.00m,
-                    Category = "Parrillas",
-                    Icon = "🍖",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 9,
-                    Name = "Salchipapa Clásica",
-                    Price = 14.00m,
-                    Category = "Piqueos",
-                    Icon = "🍟",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 10,
-                    Name = "Cheesecake de Fresa",
-                    Price = 12.50m,
-                    Category = "Postres",
-                    Icon = "🍰",
-                    IsActive = true
+                    MessageBox.Show(productos.Error?.Mensaje ?? categorias.Error?.Mensaje ?? "No se pudo cargar el catálogo.");
+                    _allProducts.Clear();
+                    FilterProducts();
+                    return false;
                 }
-            };
+                _allProducts = productos.Valor.Select(p => new Product
+                {
+                    Id = p.Id, Name = p.Nombre, Price = p.PrecioFinal,
+                    Category = p.CategoriaNombre, Icon = p.Icono ?? IconoCategoria(p.CategoriaNombre),
+                    IsActive = p.Activo
+                }).ToList();
+                ActualizarCategorias(categorias.Valor);
+                HighlightSelectedCategoryButton();
+                FilterProducts();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _allProducts.Clear();
+                FilterProducts();
+                MessageBox.Show("Error al consultar el catálogo: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static string IconoCategoria(string nombre) => nombre switch
+        {
+            "Cafés" => "☕", "Bebidas" => "🥤", "Parrillas" => "🍖",
+            "Piqueos" => "🍟", "Postres" => "🍰", _ => "🍽"
+        };
+
+        private void ActualizarCategorias(IReadOnlyList<CategoriaCatalogoDto> categorias)
+        {
+            // Se conserva el estilo de tarjetas y se cargan los nombres reales.
+            PanelCategoriasCatalogo.Children.Clear();
+            var nombres = categorias.Select(c => c.Nombre).Concat(_allProducts.Select(p => p.Category))
+                .Distinct(StringComparer.Ordinal).OrderBy(n => n).ToList();
+            nombres.Insert(0, string.Empty);
+            PanelCategoriasCatalogo.Columns = Math.Min(5, nombres.Count);
+            foreach (string nombre in nombres)
+            {
+                var contenido = new StackPanel();
+                contenido.Children.Add(new TextBlock { Text = nombre.Length == 0 ? "🍽" : IconoCategoria(nombre),
+                    FontSize = 24, HorizontalAlignment = HorizontalAlignment.Center });
+                contenido.Children.Add(new TextBlock { Text = nombre.Length == 0 ? "Todos" : nombre,
+                    FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 0) });
+                var boton = new Button { Tag = nombre, Content = contenido,
+                    Margin = new Thickness(4, 0, 4, 0), Style = (Style)FindResource("CategoryCardButtonStyle") };
+                boton.Click += Category_Click;
+                PanelCategoriasCatalogo.Children.Add(boton);
+            }
+            if (!nombres.Contains(_currentCategory)) _currentCategory = string.Empty;
+            CmbNewProdCategory.Items.Clear();
+            CmbNewProdCategory.Items.Add(new ComboBoxItem { Content = "Sin categoría" });
+            foreach (var cat in categorias)
+                CmbNewProdCategory.Items.Add(new ComboBoxItem { Content = cat.Nombre, Tag = cat.Id });
+            CmbNewProdCategory.SelectedIndex = 0;
+            CmbNewProdIcon.IsEnabled = false;
+            CmbNewProdIcon.ToolTip = "El modelo actual no guarda iconos personalizados; se usa el icono de la categoría.";
         }
 
         private Customer CreateDefaultCustomer()
@@ -516,17 +516,11 @@ namespace CafeDeMamaOliPOS
             if (TxtCategoryBanner != null)
             {
                 TxtCategoryBanner.Text =
-                    $"✨ Carta: {_currentCategory}";
+                    $"✨ Carta: {(string.IsNullOrEmpty(_currentCategory) ? "Todos" : _currentCategory)}";
             }
 
-            var categoryButtons = new[]
-            {
-                BtnCatCafes,
-                BtnCatBebidas,
-                BtnCatParrillas,
-                BtnCatPiqueos,
-                BtnCatPostres
-            };
+            if (PanelCategoriasCatalogo == null) return;
+            var categoryButtons = PanelCategoriasCatalogo.Children.OfType<Button>();
 
             foreach (var btn in categoryButtons)
             {
@@ -565,7 +559,7 @@ namespace CafeDeMamaOliPOS
 
             var filtered = _allProducts.Where(p =>
                 (string.IsNullOrEmpty(search) &&
-                 p.Category == _currentCategory) ||
+                 (string.IsNullOrEmpty(_currentCategory) || p.Category == _currentCategory)) ||
                 (!string.IsNullOrEmpty(search) &&
                  p.Name.ToLower().Contains(search)))
                 .ToList();
@@ -663,6 +657,11 @@ namespace CafeDeMamaOliPOS
         private void BtnOpenAddProductModal_Click(
             object sender, RoutedEventArgs e)
         {
+            if (!EsAdministrador || _operacionCatalogo)
+            {
+                MessageBox.Show("Se requiere una sesión de administrador para gestionar productos.");
+                return;
+            }
             TxtNewProdName.Text = string.Empty;
             TxtNewProdPrice.Text = string.Empty;
 
@@ -684,105 +683,75 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        private void BtnSaveNewProduct_Click(
-            object sender, RoutedEventArgs e)
+        private async void BtnSaveNewProduct_Click(object sender, RoutedEventArgs e)
         {
-            string nombre = TxtNewProdName.Text.Trim();
-
-            if (string.IsNullOrWhiteSpace(nombre))
+            if (_operacionCatalogo || _sesion == null || !EsAdministrador) return;
+            if (!decimal.TryParse(TxtNewProdPrice.Text.Replace(",", "."), NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out decimal precio))
             {
-                MessageBox.Show(
-                    "Ingrese el nombre del producto.",
-                    "Validación de Producto",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtNewProdName.Focus();
+                MessageBox.Show("Ingrese un precio válido.");
                 return;
             }
-
-            if (!decimal.TryParse(
-                TxtNewProdPrice.Text.Replace(",", "."),
-                NumberStyles.Any,
-                CultureInfo.InvariantCulture,
-                out decimal precio) || precio <= 0)
+            int? categoriaId = (CmbNewProdCategory.SelectedItem as ComboBoxItem)?.Tag is int id ? id : null;
+            _operacionCatalogo = true;
+            try
             {
-                MessageBox.Show(
-                    "Ingrese un precio válido mayor a S/ 0.00.",
-                    "Validación de Producto",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtNewProdPrice.Focus();
-                return;
-            }
-
-            string categoria =
-                (CmbNewProdCategory.SelectedItem as ComboBoxItem)
-                ?.Content?.ToString() ?? "Cafés";
-
-            string icono =
-                (CmbNewProdIcon.SelectedItem as ComboBoxItem)
-                ?.Tag?.ToString() ?? "☕";
-
-            bool isActive = RbProdActivo.IsChecked == true;
-
-            int nextId = _allProducts.Count > 0
-                ? _allProducts.Max(p => p.Id) + 1
-                : 1;
-
-            _allProducts.Add(new Product
-            {
-                Id = nextId,
-                Name = nombre,
-                Price = precio,
-                Category = categoria,
-                Icon = icono,
-                IsActive = isActive
-            });
-
-            _currentCategory = categoria;
-
-            HighlightSelectedCategoryButton();
-            FilterProducts();
-
-            ModalAddProductOverlay.Visibility =
-                Visibility.Collapsed;
-        }
-
-        private void BtnToggleProductStatus_Click(
-            object sender, RoutedEventArgs e)
-        {
-            e.Handled = true;
-
-            if (sender is Button btn &&
-                btn.Tag is Product prod)
-            {
-                prod.IsActive = !prod.IsActive;
-                FilterProducts();
-            }
-        }
-
-        private void BtnDeleteCatalogProduct_Click(
-            object sender, RoutedEventArgs e)
-        {
-            e.Handled = true;
-
-            if (sender is Button btn &&
-                btn.Tag is Product prodToDelete)
-            {
-                var confirm = MessageBox.Show(
-                    $"¿Deseas eliminar '{prodToDelete.Name}' del catálogo?",
-                    "Eliminar Producto",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (confirm == MessageBoxResult.Yes)
+                var resultado = await _servicioCatalogo.GuardarProductoAsync(new GuardarProductoCatalogoRequest(
+                    null, TxtNewProdName.Text.Trim(), precio, categoriaId, RbProdActivo.IsChecked == true,
+                    _sesion.UsuarioId, _sesion.SesionId));
+                if (!resultado.Exitoso)
                 {
-                    _allProducts.Remove(prodToDelete);
-                    FilterProducts();
+                    MessageBox.Show(resultado.Error?.Mensaje ?? "No se pudo registrar el producto.");
+                    return;
                 }
+                ModalAddProductOverlay.Visibility = Visibility.Collapsed;
+                _currentCategory = string.Empty;
+                if (!await LoadCatalogAsync())
+                    MessageBox.Show("El producto se guardó. Vuelva a iniciar sesión para actualizar el catálogo.");
             }
+            catch (Exception ex) { MessageBox.Show("No se pudo completar la operación: " + ex.Message); }
+            finally { _operacionCatalogo = false; }
+        }
+
+        private async void BtnToggleProductStatus_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (sender is Button btn && btn.Tag is Product producto)
+                await CambiarEstadoCatalogoAsync(producto, !producto.IsActive);
+        }
+
+        private async void BtnDeleteCatalogProduct_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (!EsAdministrador || _operacionCatalogo) return;
+            if (sender is Button btn && btn.Tag is Product producto && producto.IsActive &&
+                MessageBox.Show($"¿Desactivar '{producto.Name}'? Se conservará su historial.",
+                    "Desactivar producto", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                await CambiarEstadoCatalogoAsync(producto, false);
+        }
+
+        private async Task CambiarEstadoCatalogoAsync(Product producto, bool activo)
+        {
+            if (_operacionCatalogo || _sesion == null || !EsAdministrador)
+            {
+                MessageBox.Show("Se requiere una sesión de administrador para gestionar productos.");
+                return;
+            }
+            _operacionCatalogo = true;
+            try
+            {
+                var resultado = await _servicioCatalogo.CambiarEstadoProductoAsync(
+                    new EstadoProductoCatalogoRequest(producto.Id, activo, _sesion.UsuarioId, _sesion.SesionId));
+                if (!resultado.Exitoso)
+                {
+                    MessageBox.Show(resultado.Error?.Mensaje ?? "No se pudo modificar el estado.");
+                    return;
+                }
+                if (!await LoadCatalogAsync())
+                    MessageBox.Show("El estado se guardó. Vuelva a iniciar sesión para actualizar el catálogo.");
+            }
+            catch (Exception ex) { MessageBox.Show("No se pudo completar la operación: " + ex.Message); }
+            finally { _operacionCatalogo = false; }
         }
 
         // =====================================================
@@ -1509,7 +1478,7 @@ namespace CafeDeMamaOliPOS
             if (!_stateReady)
             {
                 MessageBox.Show(
-                    "El historial de ventas no está disponible.");
+                    "El recorrido de ventas SQLite está pendiente de integración. No se registran ventas en este avance.");
 
                 return;
             }
@@ -2519,6 +2488,11 @@ if (esDigital && recibido != totalVenta)
         private void BtnOpenGerenciaModal_Click(
             object sender, RoutedEventArgs e)
         {
+            if (!_stateReady)
+            {
+                MessageBox.Show("Caja y reportes están pendientes de integración con SQLite.");
+                return;
+            }
             TxtGerenciaSeriesPreview.Text =
                 $"Boleta: {_serieBoleta} • " +
                 $"Factura: {_serieFactura} • " +
