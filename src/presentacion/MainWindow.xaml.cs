@@ -20,9 +20,9 @@ namespace CafeDeMamaOliPOS
 {
     public partial class MainWindow : Window
     {
-        // =========================================================
+        // =====================================================
         // VARIABLES PRINCIPALES
-        // =========================================================
+        // =====================================================
 
         private List<Product> _allProducts = new List<Product>();
 
@@ -34,12 +34,11 @@ namespace CafeDeMamaOliPOS
         private SaleSession _activeSession = new SaleSession();
 
         private int _sessionCounter = 1;
-
         private bool _isCapsLockOn = false;
 
-        // =========================================================
+        // =====================================================
         // SERIES Y CORRELATIVOS
-        // =========================================================
+        // =====================================================
 
         private string _serieBoleta = "B001";
         private int _correlativoBoleta = 1;
@@ -55,9 +54,9 @@ namespace CafeDeMamaOliPOS
         private string _lastGeneratedSerieCorrelativo =
             "Comprobante";
 
-        // =========================================================
+        // =====================================================
         // REGISTROS DE GERENCIA
-        // =========================================================
+        // =====================================================
 
         private ObservableCollection<CompletedSaleRecord> _completedSales =
             new ObservableCollection<CompletedSaleRecord>();
@@ -70,9 +69,9 @@ namespace CafeDeMamaOliPOS
 
         private int _shiftCounter = 1;
 
-        // =========================================================
+        // =====================================================
         // FILTROS DE REPORTES
-        // =========================================================
+        // =====================================================
 
         private readonly Dictionary<DataGrid, Action> _filtrosReportes =
             new Dictionary<DataGrid, Action>();
@@ -80,15 +79,14 @@ namespace CafeDeMamaOliPOS
         private readonly Dictionary<DataGrid, string> _periodosReportes =
             new Dictionary<DataGrid, string>();
 
-        // =========================================================
-        // ALMACENAMIENTO PERSISTENTE
-        // =========================================================
+        // =====================================================
+        // ALMACENAMIENTO PERSISTENTE LOCAL
+        // =====================================================
 
         private readonly bool _demoMode =
             Environment.GetEnvironmentVariable("MAMAOLI_DEMO") == "1";
 
         private FileStream? _stateLock;
-
         private bool _stateReady = false;
 
         private string StatePath => Path.Combine(
@@ -96,8 +94,7 @@ namespace CafeDeMamaOliPOS
                 Environment.SpecialFolder.LocalApplicationData),
             "CafeMamaOli",
             _demoMode ? "demo-202611" : "registro-local",
-            "ventas.json"
-        );
+            "ventas.json");
 
         private static readonly JsonSerializerOptions StateOptions =
             new JsonSerializerOptions
@@ -106,22 +103,18 @@ namespace CafeDeMamaOliPOS
                 IgnoreReadOnlyProperties = true
             };
 
-        // =========================================================
+        // =====================================================
         // CONSTRUCTOR PRINCIPAL
-        // =========================================================
+        // =====================================================
 
         public MainWindow()
         {
             InitializeComponent();
 
             LoadCatalog();
-
             LoadSalesState();
-
             InitializeFirstSession();
-
             FilterProducts();
-
             HighlightSelectedCategoryButton();
 
             CashMovementsListBox.ItemsSource =
@@ -130,9 +123,9 @@ namespace CafeDeMamaOliPOS
             TxtLoginUser.Focus();
         }
 
-        // =========================================================
+        // =====================================================
         // COLORES DEL SISTEMA
-        // =========================================================
+        // =====================================================
 
         private static Brush CrearColor(string color)
         {
@@ -140,9 +133,9 @@ namespace CafeDeMamaOliPOS
                 (Color)ColorConverter.ConvertFromString(color));
         }
 
-        // =========================================================
+        // =====================================================
         // PANTALLA DE INGRESO
-        // =========================================================
+        // =====================================================
 
         private void TxtLoginUser_GotFocus(
             object sender, RoutedEventArgs e)
@@ -220,9 +213,7 @@ namespace CafeDeMamaOliPOS
             object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter)
-            {
                 AttemptLogin();
-            }
         }
 
         private void BtnLoginSubmit_Click(
@@ -234,13 +225,11 @@ namespace CafeDeMamaOliPOS
         private void AttemptLogin()
         {
             string user = TxtLoginUser.Text.Trim().ToLower();
-
             string pass = PwdLoginPassword.Password.Trim();
 
             if ((user == "admin" || user == "cajero") &&
                 (pass == "1234" ||
-                 pass.Equals(
-                     "oli123",
+                 pass.Equals("oli123",
                      StringComparison.OrdinalIgnoreCase)))
             {
                 string displayUser =
@@ -273,24 +262,18 @@ namespace CafeDeMamaOliPOS
             object sender, RoutedEventArgs e)
         {
             TxtLoginUser.Text = string.Empty;
-
             PwdLoginPassword.Password = string.Empty;
 
-            VirtualKeypadPanel.Visibility =
-                Visibility.Collapsed;
-
-            BorderLoginError.Visibility =
-                Visibility.Collapsed;
-
-            LoginScreenOverlay.Visibility =
-                Visibility.Visible;
+            VirtualKeypadPanel.Visibility = Visibility.Collapsed;
+            BorderLoginError.Visibility = Visibility.Collapsed;
+            LoginScreenOverlay.Visibility = Visibility.Visible;
 
             TxtLoginUser.Focus();
         }
 
-        // =========================================================
+        // =====================================================
         // CATÁLOGO DE PRODUCTOS
-        // =========================================================
+        // =====================================================
 
         private void LoadCatalog()
         {
@@ -305,7 +288,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "☕",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 2,
@@ -315,7 +297,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "🍫",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 3,
@@ -325,7 +306,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "🥤",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 4,
@@ -335,7 +315,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "☕",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 5,
@@ -345,7 +324,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "🥛",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 6,
@@ -355,7 +333,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "🍊",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 7,
@@ -365,7 +342,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "🍋",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 8,
@@ -375,7 +351,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "🍖",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 9,
@@ -385,7 +360,6 @@ namespace CafeDeMamaOliPOS
                     Icon = "🍟",
                     IsActive = true
                 },
-
                 new Product
                 {
                     Id = 10,
@@ -410,9 +384,9 @@ namespace CafeDeMamaOliPOS
             };
         }
 
-        // =========================================================
+        // =====================================================
         // SESIONES Y MULTIVENTAS
-        // =========================================================
+        // =====================================================
 
         private void InitializeFirstSession()
         {
@@ -428,7 +402,6 @@ namespace CafeDeMamaOliPOS
             _saleSessions.Add(initialSession);
 
             SessionsListBox.ItemsSource = _saleSessions;
-
             TakeawaySessionsListBox.ItemsSource = _saleSessions;
 
             SwitchToSession(initialSession);
@@ -455,7 +428,6 @@ namespace CafeDeMamaOliPOS
             }
 
             UpdateSessionHeaderUI();
-
             RecalculateTotals();
         }
 
@@ -472,16 +444,12 @@ namespace CafeDeMamaOliPOS
 
             if (_activeSession.IsTakeaway)
             {
-                BadgeOrderType.Background =
-                    CrearColor("#B91C1C");
-
+                BadgeOrderType.Background = CrearColor("#B91C1C");
                 TxtOrderTypeTag.Text = "🛵 PARA LLEVAR";
             }
             else
             {
-                BadgeOrderType.Background =
-                    CrearColor("#DC2626");
-
+                BadgeOrderType.Background = CrearColor("#DC2626");
                 TxtOrderTypeTag.Text = "☕ EN LOCAL";
             }
 
@@ -504,8 +472,7 @@ namespace CafeDeMamaOliPOS
             }
             else
             {
-                TxtCheckoutCustomerEmail.Text =
-                    string.Empty;
+                TxtCheckoutCustomerEmail.Text = string.Empty;
 
                 TxtCheckoutCustomerEmail.Visibility =
                     Visibility.Collapsed;
@@ -532,18 +499,16 @@ namespace CafeDeMamaOliPOS
             var template = BtnCliente?.Template;
 
             if (template != null &&
-                template.FindName(
-                    "TxtSalesCount",
-                    BtnCliente) is TextBlock countText)
+                template.FindName("TxtSalesCount", BtnCliente)
+                    is TextBlock countText)
             {
-                countText.Text =
-                    _saleSessions.Count.ToString();
+                countText.Text = _saleSessions.Count.ToString();
             }
         }
 
-        // =========================================================
+        // =====================================================
         // CATEGORÍAS Y BÚSQUEDA
-        // =========================================================
+        // =====================================================
 
         private void HighlightSelectedCategoryButton()
         {
@@ -600,13 +565,11 @@ namespace CafeDeMamaOliPOS
             var filtered = _allProducts.Where(p =>
                 (string.IsNullOrEmpty(search) &&
                  p.Category == _currentCategory) ||
-
                 (!string.IsNullOrEmpty(search) &&
                  p.Name.ToLower().Contains(search)))
                 .ToList();
 
-            ProductsItemsControl.ItemsSource =
-                filtered;
+            ProductsItemsControl.ItemsSource = filtered;
         }
 
         private void Category_Click(
@@ -620,7 +583,6 @@ namespace CafeDeMamaOliPOS
                 TxtSearch.Text = string.Empty;
 
                 HighlightSelectedCategoryButton();
-
                 FilterProducts();
             }
         }
@@ -631,9 +593,9 @@ namespace CafeDeMamaOliPOS
             FilterProducts();
         }
 
-        // =========================================================
+        // =====================================================
         // TARJETAS DE PRODUCTOS
-        // =========================================================
+        // =====================================================
 
         private void ProductCard_MouseDown(
             object sender, MouseButtonEventArgs e)
@@ -669,8 +631,7 @@ namespace CafeDeMamaOliPOS
                 }
 
                 var existing = _activeSession.Items
-                    .FirstOrDefault(
-                        i => i.ProductId == product.Id);
+                    .FirstOrDefault(i => i.ProductId == product.Id);
 
                 if (existing != null)
                 {
@@ -678,37 +639,33 @@ namespace CafeDeMamaOliPOS
                 }
                 else
                 {
-                    _activeSession.Items.Add(
-                        new CartItem
-                        {
-                            ProductId = product.Id,
-                            Name = product.Name,
-                            UnitPrice = product.Price,
-                            Quantity = 1
-                        });
+                    _activeSession.Items.Add(new CartItem
+                    {
+                        ProductId = product.Id,
+                        Name = product.Name,
+                        UnitPrice = product.Price,
+                        Quantity = 1
+                    });
                 }
 
                 RecalculateTotals();
 
                 SessionsListBox.Items.Refresh();
-
                 TakeawaySessionsListBox.Items.Refresh();
             }
         }
 
-        // =========================================================
+        // =====================================================
         // GESTIÓN DE PRODUCTOS
-        // =========================================================
+        // =====================================================
 
         private void BtnOpenAddProductModal_Click(
             object sender, RoutedEventArgs e)
         {
             TxtNewProdName.Text = string.Empty;
-
             TxtNewProdPrice.Text = string.Empty;
 
             CmbNewProdCategory.SelectedIndex = 0;
-
             CmbNewProdIcon.SelectedIndex = 0;
 
             RbProdActivo.IsChecked = true;
@@ -740,7 +697,6 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Warning);
 
                 TxtNewProdName.Focus();
-
                 return;
             }
 
@@ -757,7 +713,6 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Warning);
 
                 TxtNewProdPrice.Focus();
-
                 return;
             }
 
@@ -769,28 +724,25 @@ namespace CafeDeMamaOliPOS
                 (CmbNewProdIcon.SelectedItem as ComboBoxItem)
                 ?.Tag?.ToString() ?? "☕";
 
-            bool isActive =
-                RbProdActivo.IsChecked == true;
+            bool isActive = RbProdActivo.IsChecked == true;
 
             int nextId = _allProducts.Count > 0
                 ? _allProducts.Max(p => p.Id) + 1
                 : 1;
 
-            _allProducts.Add(
-                new Product
-                {
-                    Id = nextId,
-                    Name = nombre,
-                    Price = precio,
-                    Category = categoria,
-                    Icon = icono,
-                    IsActive = isActive
-                });
+            _allProducts.Add(new Product
+            {
+                Id = nextId,
+                Name = nombre,
+                Price = precio,
+                Category = categoria,
+                Icon = icono,
+                IsActive = isActive
+            });
 
             _currentCategory = categoria;
 
             HighlightSelectedCategoryButton();
-
             FilterProducts();
 
             ModalAddProductOverlay.Visibility =
@@ -806,7 +758,6 @@ namespace CafeDeMamaOliPOS
                 btn.Tag is Product prod)
             {
                 prod.IsActive = !prod.IsActive;
-
                 FilterProducts();
             }
         }
@@ -828,15 +779,14 @@ namespace CafeDeMamaOliPOS
                 if (confirm == MessageBoxResult.Yes)
                 {
                     _allProducts.Remove(prodToDelete);
-
                     FilterProducts();
                 }
             }
         }
 
-        // =========================================================
+        // =====================================================
         // CONTROLES DEL CARRITO
-        // =========================================================
+        // =====================================================
 
         private void IncreaseQty_Click(
             object sender, RoutedEventArgs e)
@@ -847,7 +797,6 @@ namespace CafeDeMamaOliPOS
                 item.Quantity++;
 
                 RecalculateTotals();
-
                 SessionsListBox.Items.Refresh();
             }
         }
@@ -859,16 +808,11 @@ namespace CafeDeMamaOliPOS
                 btn.Tag is CartItem item)
             {
                 if (item.Quantity > 1)
-                {
                     item.Quantity--;
-                }
                 else
-                {
                     _activeSession.Items.Remove(item);
-                }
 
                 RecalculateTotals();
-
                 SessionsListBox.Items.Refresh();
             }
         }
@@ -882,7 +826,6 @@ namespace CafeDeMamaOliPOS
                 _activeSession.Items.Remove(item);
 
                 RecalculateTotals();
-
                 SessionsListBox.Items.Refresh();
             }
         }
@@ -927,9 +870,20 @@ namespace CafeDeMamaOliPOS
                 _activeSession.IgvPercent = igvRate;
 
                 RecalculateTotals();
-
                 SessionsListBox?.Items.Refresh();
             }
+        }
+
+        // =====================================================
+        // CORRECCIÓN: PRECIOS FINALES, DESCUENTOS E IGV INCLUIDO
+        // =====================================================
+
+        private static decimal Moneda(decimal importe)
+        {
+            return Math.Round(
+                importe,
+                2,
+                MidpointRounding.AwayFromZero);
         }
 
         private void RecalculateTotals()
@@ -939,44 +893,59 @@ namespace CafeDeMamaOliPOS
                 TxtTax == null ||
                 TxtTotal == null ||
                 BtnPay == null)
+            {
                 return;
+            }
 
-            decimal rawSubTotal =
-                _activeSession.Items.Sum(i => i.LineTotal);
+            var venta = _activeSession;
 
-            decimal discountAmount =
-                rawSubTotal *
-                (_activeSession.DiscountPercent / 100m);
+            // Los precios del catálogo ya incluyen IGV.
 
-            decimal subTotalAfterDiscount =
-                rawSubTotal - discountAmount;
+            venta.GrossAmount = Moneda(
+                venta.Items.Sum(i => i.LineTotal));
 
-            decimal igvAmount = Math.Round(
-                subTotalAfterDiscount *
-                (_activeSession.IgvPercent / 100m),
-                2);
+            // Calcular el importe del descuento.
 
-            decimal total =
-                subTotalAfterDiscount + igvAmount;
+            venta.DiscountAmount = Moneda(
+                venta.GrossAmount *
+                venta.DiscountPercent / 100m);
 
-            _activeSession.CachedTotal = total;
+            // Total final sin volver a sumar el impuesto.
+
+            venta.CachedTotal =
+                venta.GrossAmount -
+                venta.DiscountAmount;
+
+            // Desglosar la base imponible.
+
+            venta.TaxableBase = Moneda(
+                venta.CachedTotal /
+                (1m + venta.IgvPercent / 100m));
+
+            // Obtener el IGV incluido.
+
+            venta.TaxAmount =
+                venta.CachedTotal -
+                venta.TaxableBase;
+
+            // Actualizar la interfaz.
 
             TxtSubTotal.Text =
-                $"S/ {subTotalAfterDiscount:F2}";
+                $"S/ {venta.TaxableBase:F2}";
 
             TxtTax.Text =
-                $"S/ {igvAmount:F2}";
+                $"S/ {venta.TaxAmount:F2}";
 
             TxtTotal.Text =
-                $"S/ {total:F2}";
+                $"S/ {venta.CachedTotal:F2}";
 
             BtnPay.Content =
-                $"Cobrar (S/ {total:F2})";
+                $"Cobrar (S/ {venta.CachedTotal:F2})";
         }
 
-        // =========================================================
+        // =====================================================
         // GESTIÓN DE CLIENTES
-        // =========================================================
+        // =====================================================
 
         private void BtnCliente_Click(
             object sender, RoutedEventArgs e)
@@ -1055,9 +1024,7 @@ namespace CafeDeMamaOliPOS
                     (string)e.DataObject.GetData(typeof(string));
 
                 if (!Regex.IsMatch(text, "^[0-9]+$"))
-                {
                     e.CancelCommand();
-                }
             }
             else
             {
@@ -1116,7 +1083,6 @@ namespace CafeDeMamaOliPOS
                 Visibility.Visible;
 
             invalidControl.BorderBrush = Brushes.Red;
-
             invalidControl.Focus();
 
             MessageBox.Show(
@@ -1134,13 +1100,9 @@ namespace CafeDeMamaOliPOS
             ResetValidationUI();
 
             string nombre = TxtClienteNombre.Text.Trim();
-
             string dni = TxtClienteDni.Text.Trim();
-
             string telefono = TxtClienteTelefono.Text.Trim();
-
             string direccion = TxtClienteDireccion.Text.Trim();
-
             string correo = TxtClienteCorreo.Text.Trim();
 
             if (string.IsNullOrWhiteSpace(nombre) ||
@@ -1214,7 +1176,6 @@ namespace CafeDeMamaOliPOS
                 _activeSession.Customer = updatedCustomer;
 
                 UpdateSessionHeaderUI();
-
                 SessionsListBox.Items.Refresh();
 
                 ModalClienteOverlay.Visibility =
@@ -1239,7 +1200,6 @@ namespace CafeDeMamaOliPOS
                 _saleSessions.Add(newSession);
 
                 SwitchToSession(newSession);
-
                 SessionsListBox.Items.Refresh();
 
                 ModalClienteOverlay.Visibility =
@@ -1262,9 +1222,9 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
+        // =====================================================
         // PEDIDOS PARA LLEVAR
-        // =========================================================
+        // =====================================================
 
         private void BtnOpenTakeawayModal_Click(
             object sender, RoutedEventArgs e)
@@ -1346,27 +1306,14 @@ namespace CafeDeMamaOliPOS
                 : "Boleta";
 
             ruc = TxtTakeawayRuc.Text.Trim();
+            razonSocial = TxtTakeawayRazonSocial.Text.Trim();
+            dirFiscal = TxtTakeawayDirFiscal.Text.Trim();
 
-            razonSocial =
-                TxtTakeawayRazonSocial.Text.Trim();
-
-            dirFiscal =
-                TxtTakeawayDirFiscal.Text.Trim();
-
-            string nombre =
-                TxtTakeawayNombre.Text.Trim();
-
-            string dni =
-                TxtTakeawayDni.Text.Trim();
-
-            string telefono =
-                TxtTakeawayTelefono.Text.Trim();
-
-            string direccion =
-                TxtTakeawayDireccion.Text.Trim();
-
-            string correo =
-                TxtTakeawayCorreo.Text.Trim();
+            string nombre = TxtTakeawayNombre.Text.Trim();
+            string dni = TxtTakeawayDni.Text.Trim();
+            string telefono = TxtTakeawayTelefono.Text.Trim();
+            string direccion = TxtTakeawayDireccion.Text.Trim();
+            string correo = TxtTakeawayCorreo.Text.Trim();
 
             if (string.IsNullOrWhiteSpace(nombre) ||
                 nombre.Length < 3)
@@ -1375,7 +1322,6 @@ namespace CafeDeMamaOliPOS
                     "Ingrese el nombre completo del cliente.");
 
                 TxtTakeawayNombre.Focus();
-
                 return false;
             }
 
@@ -1385,7 +1331,6 @@ namespace CafeDeMamaOliPOS
                     "Ingrese un DNI válido de 8 dígitos.");
 
                 TxtTakeawayDni.Focus();
-
                 return false;
             }
 
@@ -1395,7 +1340,6 @@ namespace CafeDeMamaOliPOS
                     "Ingrese un teléfono válido.");
 
                 TxtTakeawayTelefono.Focus();
-
                 return false;
             }
 
@@ -1405,7 +1349,6 @@ namespace CafeDeMamaOliPOS
                     "Ingrese la dirección de entrega.");
 
                 TxtTakeawayDireccion.Focus();
-
                 return false;
             }
 
@@ -1418,7 +1361,6 @@ namespace CafeDeMamaOliPOS
                     "Ingrese un correo electrónico válido.");
 
                 TxtTakeawayCorreo.Focus();
-
                 return false;
             }
 
@@ -1430,7 +1372,6 @@ namespace CafeDeMamaOliPOS
                         "El RUC debe tener 11 dígitos.");
 
                     TxtTakeawayRuc.Focus();
-
                     return false;
                 }
 
@@ -1467,21 +1408,15 @@ namespace CafeDeMamaOliPOS
                 out string dirFiscal))
             {
                 _activeSession.IsTakeaway = true;
-
                 _activeSession.Customer = cust;
-
                 _activeSession.ComprobanteType = docType;
-
                 _activeSession.FacturaRuc = ruc;
-
                 _activeSession.FacturaRazonSocial = razon;
-
                 _activeSession.FacturaDireccion = dirFiscal;
 
                 UpdateSessionHeaderUI();
 
                 TakeawaySessionsListBox.Items.Refresh();
-
                 SessionsListBox.Items.Refresh();
 
                 ModalTakeawayOverlay.Visibility =
@@ -1516,7 +1451,6 @@ namespace CafeDeMamaOliPOS
                 SwitchToSession(takeawaySession);
 
                 TakeawaySessionsListBox.Items.Refresh();
-
                 SessionsListBox.Items.Refresh();
 
                 ModalTakeawayOverlay.Visibility =
@@ -1539,9 +1473,9 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
+        // =====================================================
         // VENTANA COBRAR
-        // =========================================================
+        // =====================================================
 
         private void UpdateCheckoutSeriePreview()
         {
@@ -1590,6 +1524,10 @@ namespace CafeDeMamaOliPOS
                 return;
             }
 
+            // Actualizar los importes antes de abrir el cobro.
+
+            RecalculateTotals();
+
             RbVentaInterna.IsChecked = false;
 
             RbBoleta.IsChecked =
@@ -1613,9 +1551,7 @@ namespace CafeDeMamaOliPOS
             TxtFacturaDireccion.Text =
                 !string.IsNullOrWhiteSpace(
                     _activeSession.FacturaDireccion)
-
                 ? _activeSession.FacturaDireccion
-
                 : (_activeSession.Customer.Address == "Mostrador"
                     ? string.Empty
                     : _activeSession.Customer.Address);
@@ -1631,7 +1567,6 @@ namespace CafeDeMamaOliPOS
                     CultureInfo.InvariantCulture);
 
             ComprobanteType_Changed(this, e);
-
             RecalculateVueltoOrTip();
 
             ModalCheckoutOverlay.Visibility =
@@ -1680,9 +1615,9 @@ namespace CafeDeMamaOliPOS
             UpdateCheckoutSeriePreview();
         }
 
-        // =========================================================
+        // =====================================================
         // MÉTODOS DE PAGO Y PROPINAS
-        // =========================================================
+        // =====================================================
 
         private void CmbPaymentMethod_SelectionChanged(
             object sender, SelectionChangedEventArgs e)
@@ -1733,7 +1668,6 @@ namespace CafeDeMamaOliPOS
                 if (diff < 0)
                 {
                     TxtVuelto.Text = "Falta monto";
-
                     TxtVuelto.Foreground = Brushes.Red;
 
                     BannerCardTipInfo.Visibility =
@@ -1771,9 +1705,9 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
+        // =====================================================
         // CONSULTA SIMULADA RENIEC
-        // =========================================================
+        // =====================================================
 
         private void BtnConsultarReniec_Click(
             object sender, RoutedEventArgs e)
@@ -1789,7 +1723,6 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Warning);
 
                 TxtBoletaDni.Focus();
-
                 return;
             }
 
@@ -1802,19 +1735,17 @@ namespace CafeDeMamaOliPOS
                 return;
             }
 
-            var padronReniec =
-                new Dictionary<string, string>
-                {
-                    { "12345678", "María Elena Quispe Huamán" },
-                    { "87654321", "Carlos Alberto Mendoza Rojas" },
-                    { "45678912", "Lucía Fernanda Torres Condori" },
-                    { "71234568", "Jorge Luis Paredes Mamani" },
-                    { "00000000", "Público General" }
-                };
+            var padronReniec = new Dictionary<string, string>
+            {
+                { "12345678", "María Elena Quispe Huamán" },
+                { "87654321", "Carlos Alberto Mendoza Rojas" },
+                { "45678912", "Lucía Fernanda Torres Condori" },
+                { "71234568", "Jorge Luis Paredes Mamani" },
+                { "00000000", "Público General" }
+            };
 
             if (padronReniec.TryGetValue(
-                dni,
-                out string? nombreEncontrado))
+                dni, out string? nombreEncontrado))
             {
                 TxtBoletaNombre.Text =
                     nombreEncontrado;
@@ -1856,9 +1787,9 @@ namespace CafeDeMamaOliPOS
                 MessageBoxImage.Information);
         }
 
-        // =========================================================
+        // =====================================================
         // CONSULTA SIMULADA SUNAT
-        // =========================================================
+        // =====================================================
 
         private void BtnConsultarSunat_Click(
             object sender, RoutedEventArgs e)
@@ -1874,7 +1805,6 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Warning);
 
                 TxtFacturaRuc.Focus();
-
                 return;
             }
 
@@ -1913,9 +1843,7 @@ namespace CafeDeMamaOliPOS
                     }
                 };
 
-            if (padronSunat.TryGetValue(
-                ruc,
-                out var infoSunat))
+            if (padronSunat.TryGetValue(ruc, out var infoSunat))
             {
                 TxtFacturaRazonSocial.Text =
                     infoSunat.Razon;
@@ -1950,9 +1878,9 @@ namespace CafeDeMamaOliPOS
                 MessageBoxImage.Information);
         }
 
-        // =========================================================
+        // =====================================================
         // CONFIRMAR Y REGISTRAR VENTA
-        // =========================================================
+        // =====================================================
 
         private void BtnConfirmarPagoFinal_Click(
             object sender, RoutedEventArgs e)
@@ -1965,6 +1893,10 @@ namespace CafeDeMamaOliPOS
 
                 return;
             }
+
+            // Recalcular antes de conservar los importes históricos.
+
+            RecalculateTotals();
 
             string metodoPago =
                 (CmbPaymentMethod.SelectedItem as ComboBoxItem)
@@ -1985,14 +1917,9 @@ namespace CafeDeMamaOliPOS
                 serieCorrelativo =
                     $"{_serieInterna}-{_correlativoInterno:D6}";
 
-                docNumber =
-                    _activeSession.Customer.Dni;
-
-                clientName =
-                    _activeSession.Customer.FullName;
-
-                clientAddress =
-                    _activeSession.Customer.Address;
+                docNumber = _activeSession.Customer.Dni;
+                clientName = _activeSession.Customer.FullName;
+                clientAddress = _activeSession.Customer.Address;
             }
 
             // ================= BOLETA =================
@@ -2023,11 +1950,8 @@ namespace CafeDeMamaOliPOS
                     $"{_serieBoleta}-{_correlativoBoleta:D6}";
 
                 docNumber = dniBoleta;
-
                 clientName = nombreBoleta;
-
-                clientAddress =
-                    _activeSession.Customer.Address;
+                clientAddress = _activeSession.Customer.Address;
             }
 
             // ================= FACTURA =================
@@ -2052,7 +1976,6 @@ namespace CafeDeMamaOliPOS
                         MessageBoxImage.Warning);
 
                     TxtFacturaRuc.Focus();
-
                     return;
                 }
 
@@ -2074,9 +1997,7 @@ namespace CafeDeMamaOliPOS
                     $"{_serieFactura}-{_correlativoFactura:D6}";
 
                 docNumber = ruc;
-
                 clientName = razonSocial;
-
                 clientAddress = dirFiscal;
             }
             else
@@ -2119,7 +2040,6 @@ namespace CafeDeMamaOliPOS
                 recibido - _activeSession.CachedTotal;
 
             decimal propinaTarjeta = 0m;
-
             decimal vueltoEfectivo = 0m;
 
             if (metodoPago == "Tarjeta" && diferencia > 0)
@@ -2137,9 +2057,7 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Question);
 
                 if (respPropina != MessageBoxResult.Yes)
-                {
                     return;
-                }
             }
             else if (metodoPago != "Tarjeta" &&
                      diferencia > 0)
@@ -2161,7 +2079,9 @@ namespace CafeDeMamaOliPOS
                 return;
             }
 
-            // ================= CREAR REGISTRO =================
+            // =================================================
+            // GUARDAR IMPORTES HISTÓRICOS CORREGIDOS
+            // =================================================
 
             var completedRecord = new CompletedSaleRecord
             {
@@ -2176,6 +2096,26 @@ namespace CafeDeMamaOliPOS
                 ClientName = clientName,
 
                 PaymentMethod = metodoPago,
+
+                // Importe original de los productos.
+
+                GrossAmount = _activeSession.GrossAmount,
+
+                // Descuento aplicado al momento de la venta.
+
+                DiscountPercent = _activeSession.DiscountPercent,
+
+                DiscountAmount = _activeSession.DiscountAmount,
+
+                // Impuesto realmente aplicado.
+
+                IgvPercent = _activeSession.IgvPercent,
+
+                TaxableBase = _activeSession.TaxableBase,
+
+                TaxAmount = _activeSession.TaxAmount,
+
+                // Total final sin duplicar el IGV.
 
                 Total = _activeSession.CachedTotal,
 
@@ -2326,15 +2266,24 @@ namespace CafeDeMamaOliPOS
 
             sb.AppendLine("------------------------------------------");
 
-            sb.AppendLine(
-                $"Op. Gravada (Sub Total): {TxtSubTotal.Text}");
+            // ================= IMPORTES CORREGIDOS =================
 
             sb.AppendLine(
-                $"IGV ({_activeSession.IgvPercent}%): " +
-                $"{TxtTax.Text}");
+                $"Importe bruto: S/ {completedRecord.GrossAmount:F2}");
 
             sb.AppendLine(
-                $"Total Consumo: S/ {_activeSession.CachedTotal:F2}");
+                $"Descuento ({completedRecord.DiscountPercent:0.##}%): " +
+                $"S/ {completedRecord.DiscountAmount:F2}");
+
+            sb.AppendLine(
+                $"Base imponible: S/ {completedRecord.TaxableBase:F2}");
+
+            sb.AppendLine(
+                $"IGV incluido ({completedRecord.IgvPercent:0.##}%): " +
+                $"S/ {completedRecord.TaxAmount:F2}");
+
+            sb.AppendLine(
+                $"Total Consumo: S/ {completedRecord.Total:F2}");
 
             if (propinaTarjeta > 0)
             {
@@ -2385,9 +2334,9 @@ namespace CafeDeMamaOliPOS
             UpdateSessionHeaderUI();
         }
 
-        // =========================================================
+        // =====================================================
         // IMPRESIÓN Y EXPORTACIÓN DEL TICKET
-        // =========================================================
+        // =====================================================
 
         private void BtnPrintOrExportPdf_Click(
             object sender, RoutedEventArgs e)
@@ -2445,9 +2394,9 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
+        // =====================================================
         // CANCELAR ORDEN
-        // =========================================================
+        // =====================================================
 
         private void BtnCancelOrder_Click(
             object sender, RoutedEventArgs e)
@@ -2460,18 +2409,12 @@ namespace CafeDeMamaOliPOS
             _activeSession.Items.Clear();
 
             _activeSession.DiscountPercent = 0;
-
             _activeSession.IsTakeaway = false;
-
             _activeSession.ComprobanteType = "Boleta";
 
             _activeSession.FacturaRuc = string.Empty;
-
-            _activeSession.FacturaRazonSocial =
-                string.Empty;
-
-            _activeSession.FacturaDireccion =
-                string.Empty;
+            _activeSession.FacturaRazonSocial = string.Empty;
+            _activeSession.FacturaDireccion = string.Empty;
 
             _activeSession.Customer =
                 CreateDefaultCustomer();
@@ -2479,17 +2422,15 @@ namespace CafeDeMamaOliPOS
             TxtDiscount.Text = "0";
 
             UpdateSessionHeaderUI();
-
             RecalculateTotals();
 
             SessionsListBox.Items.Refresh();
-
             TakeawaySessionsListBox.Items.Refresh();
         }
 
-        // =========================================================
+        // =====================================================
         // PANEL DE GERENCIA
-        // =========================================================
+        // =====================================================
 
         private void BtnOpenGerenciaModal_Click(
             object sender, RoutedEventArgs e)
@@ -2510,9 +2451,9 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
+        // =====================================================
         // INGRESOS Y EGRESOS DE CAJA
-        // =========================================================
+        // =====================================================
 
         private void BtnOpenCashMovementFromGerencia_Click(
             object sender, RoutedEventArgs e)
@@ -2520,7 +2461,6 @@ namespace CafeDeMamaOliPOS
             RbCashIngreso.IsChecked = true;
 
             TxtCashMoveAmount.Text = string.Empty;
-
             TxtCashMoveReason.Text = string.Empty;
 
             ModalCashMovementOverlay.Visibility =
@@ -2552,7 +2492,6 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Warning);
 
                 TxtCashMoveAmount.Focus();
-
                 return;
             }
 
@@ -2568,7 +2507,6 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Warning);
 
                 TxtCashMoveReason.Focus();
-
                 return;
             }
 
@@ -2591,7 +2529,6 @@ namespace CafeDeMamaOliPOS
             }
 
             TxtCashMoveAmount.Text = string.Empty;
-
             TxtCashMoveReason.Text = string.Empty;
 
             MessageBox.Show(
@@ -2602,9 +2539,9 @@ namespace CafeDeMamaOliPOS
                 MessageBoxImage.Information);
         }
 
-        // =========================================================
+        // =====================================================
         // CIERRE DE CAJA
-        // =========================================================
+        // =====================================================
 
         private void BtnOpenCashCloseFromGerencia_Click(
             object sender, RoutedEventArgs e)
@@ -2633,13 +2570,13 @@ namespace CafeDeMamaOliPOS
 
             decimal totalIngreso =
                 _currentShiftCashMovements
-                .Where(m => m.IsIngreso)
-                .Sum(m => m.Amount);
+                    .Where(m => m.IsIngreso)
+                    .Sum(m => m.Amount);
 
             decimal totalEgreso =
                 _currentShiftCashMovements
-                .Where(m => !m.IsIngreso)
-                .Sum(m => m.Amount);
+                    .Where(m => !m.IsIngreso)
+                    .Sum(m => m.Amount);
 
             decimal efectivoFinalGaveta =
                 efectivoVentas +
@@ -2647,8 +2584,8 @@ namespace CafeDeMamaOliPOS
                 totalEgreso;
 
             int cantidadInternas =
-                openSales.Count(
-                    s => s.DocType == InternalType);
+                openSales.Count(s =>
+                    s.DocType == InternalType);
 
             TxtCashCloseShiftInfo.Text =
                 $"Turno #{_shiftCounter} • " +
@@ -2710,13 +2647,13 @@ namespace CafeDeMamaOliPOS
 
             decimal totalIngreso =
                 _currentShiftCashMovements
-                .Where(m => m.IsIngreso)
-                .Sum(m => m.Amount);
+                    .Where(m => m.IsIngreso)
+                    .Sum(m => m.Amount);
 
             decimal totalEgreso =
                 _currentShiftCashMovements
-                .Where(m => !m.IsIngreso)
-                .Sum(m => m.Amount);
+                    .Where(m => !m.IsIngreso)
+                    .Sum(m => m.Amount);
 
             decimal efectivoFinalGaveta =
                 efectivoVentas +
@@ -2744,7 +2681,6 @@ namespace CafeDeMamaOliPOS
                 }
 
                 _currentShiftCashMovements.Clear();
-
             }))
             {
                 return;
@@ -2764,21 +2700,19 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
+        // =====================================================
         // CONFIGURACIÓN DE SERIES
-        // =========================================================
+        // =====================================================
 
         private void BtnOpenSeriesConfigFromGerencia_Click(
             object sender, RoutedEventArgs e)
         {
-            TxtConfigSerieBoleta.Text =
-                _serieBoleta;
+            TxtConfigSerieBoleta.Text = _serieBoleta;
 
             TxtConfigCorrBoleta.Text =
                 _correlativoBoleta.ToString();
 
-            TxtConfigSerieFactura.Text =
-                _serieFactura;
+            TxtConfigSerieFactura.Text = _serieFactura;
 
             TxtConfigCorrFactura.Text =
                 _correlativoFactura.ToString();
@@ -2810,7 +2744,6 @@ namespace CafeDeMamaOliPOS
                     "seguida de 3 números. Ejemplo: B001.");
 
                 TxtConfigSerieBoleta.Focus();
-
                 return;
             }
 
@@ -2821,7 +2754,6 @@ namespace CafeDeMamaOliPOS
                     "seguida de 3 números. Ejemplo: F001.");
 
                 TxtConfigSerieFactura.Focus();
-
                 return;
             }
 
@@ -2840,7 +2772,6 @@ namespace CafeDeMamaOliPOS
             }
 
             if (corrBol < NextAfterHistory(sBol) ||
-
                 corrFac < NextAfterHistory(sFac) ||
 
                 (sBol == _serieBoleta &&
@@ -2862,13 +2793,10 @@ namespace CafeDeMamaOliPOS
             if (!CommitState(() =>
             {
                 _serieBoleta = sBol;
-
                 _correlativoBoleta = corrBol;
 
                 _serieFactura = sFac;
-
                 _correlativoFactura = corrFac;
-
             }))
             {
                 return;
@@ -2894,9 +2822,9 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
-        // NUEVA FUNCIONALIDAD: FILTROS DE FECHAS
-        // =========================================================
+        // =====================================================
+        // FILTROS DE FECHAS PARA REPORTES
+        // =====================================================
 
         private bool FechaEnRango(
             DateTime fecha,
@@ -2919,25 +2847,20 @@ namespace CafeDeMamaOliPOS
                 FechaEnRango(s.Date, desde, hasta));
         }
 
-        // =========================================================
-        // CREAR FILTROS DE FECHA EN LOS REPORTES
-        // =========================================================
+        // =====================================================
+        // GENERAR BARRA DE FILTROS
+        // =====================================================
 
         private void ConfigurarFiltroFechas(
             DataGrid tabla,
             Action<DateTime?, DateTime?> actualizar)
         {
-            // Evitar la creación de filtros duplicados.
-
             if (_filtrosReportes.TryGetValue(
                 tabla, out var filtroExistente))
             {
                 filtroExistente();
-
                 return;
             }
-
-            // Verificar el contenedor original de la tabla.
 
             if (tabla.Parent is not Grid contenedor)
             {
@@ -2945,19 +2868,13 @@ namespace CafeDeMamaOliPOS
                     "No se pudo crear el filtro de fechas.");
 
                 actualizar(DateTime.Today, DateTime.Today);
-
                 return;
             }
 
             int fila = Grid.GetRow(tabla);
-
             int columna = Grid.GetColumn(tabla);
-
             int filas = Grid.GetRowSpan(tabla);
-
             int columnas = Grid.GetColumnSpan(tabla);
-
-            // ================= PANEL PRINCIPAL =================
 
             var panelPrincipal = new DockPanel
             {
@@ -2965,31 +2882,20 @@ namespace CafeDeMamaOliPOS
             };
 
             Grid.SetRow(panelPrincipal, fila);
-
             Grid.SetColumn(panelPrincipal, columna);
-
             Grid.SetRowSpan(panelPrincipal, filas);
-
             Grid.SetColumnSpan(panelPrincipal, columnas);
 
             contenedor.Children.Remove(tabla);
-
             contenedor.Children.Add(panelPrincipal);
-
-            // ================= BARRA DE FILTROS =================
 
             var barraFiltros = new Border
             {
                 Background = CrearColor("#FEF2F2"),
-
                 BorderBrush = CrearColor("#FECACA"),
-
                 BorderThickness = new Thickness(1),
-
                 CornerRadius = new CornerRadius(10),
-
                 Padding = new Thickness(10),
-
                 Margin = new Thickness(0, 0, 0, 10)
             };
 
@@ -3002,13 +2908,9 @@ namespace CafeDeMamaOliPOS
             var titulo = new TextBlock
             {
                 Text = "📅 FILTRAR REPORTE POR FECHAS",
-
                 FontSize = 12,
-
                 FontWeight = FontWeights.Bold,
-
                 Foreground = CrearColor("#B91C1C"),
-
                 Margin = new Thickness(0, 0, 0, 6)
             };
 
@@ -3026,11 +2928,8 @@ namespace CafeDeMamaOliPOS
             var fechaDesde = new DatePicker
             {
                 Width = 130,
-
                 Height = 32,
-
                 SelectedDate = DateTime.Today,
-
                 SelectedDateFormat = DatePickerFormat.Short,
 
                 Language =
@@ -3041,11 +2940,8 @@ namespace CafeDeMamaOliPOS
             var fechaHasta = new DatePicker
             {
                 Width = 130,
-
                 Height = 32,
-
                 SelectedDate = DateTime.Today,
-
                 SelectedDateFormat = DatePickerFormat.Short,
 
                 Language =
@@ -3062,49 +2958,34 @@ namespace CafeDeMamaOliPOS
                     Margin = new Thickness(0, 0, 10, 5)
                 };
 
-                grupo.Children.Add(
-                    new TextBlock
-                    {
-                        Text = etiqueta,
-
-                        FontSize = 11,
-
-                        FontWeight = FontWeights.SemiBold,
-
-                        Margin = new Thickness(0, 0, 0, 4)
-                    });
+                grupo.Children.Add(new TextBlock
+                {
+                    Text = etiqueta,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
 
                 grupo.Children.Add(campo);
-
                 controles.Children.Add(grupo);
             }
 
             AgregarCampo("Fecha desde", fechaDesde);
-
             AgregarCampo("Fecha hasta", fechaHasta);
 
-            // ================= PERÍODO APLICADO =================
-
             DateTime? desdeAplicado = DateTime.Today;
-
             DateTime? hastaAplicado = DateTime.Today;
 
             var txtResultado = new TextBlock
             {
                 FontSize = 11,
-
                 FontWeight = FontWeights.SemiBold,
-
                 TextWrapping = TextWrapping.Wrap,
-
                 Foreground = CrearColor("#6B7280"),
-
                 Margin = new Thickness(0, 4, 0, 0)
             };
 
             contenido.Children.Add(txtResultado);
-
-            // ================= ACTUALIZAR REPORTE =================
 
             void RefrescarReporte()
             {
@@ -3112,11 +2993,13 @@ namespace CafeDeMamaOliPOS
                     desdeAplicado,
                     hastaAplicado);
 
-                string desdeTexto = desdeAplicado.HasValue
+                string desdeTexto =
+                    desdeAplicado.HasValue
                     ? desdeAplicado.Value.ToString("dd/MM/yyyy")
                     : "Inicio del historial";
 
-                string hastaTexto = hastaAplicado.HasValue
+                string hastaTexto =
+                    hastaAplicado.HasValue
                     ? hastaAplicado.Value.ToString("dd/MM/yyyy")
                     : "Fin del historial";
 
@@ -3153,15 +3036,10 @@ namespace CafeDeMamaOliPOS
                 }
             }
 
-            // ================= APLICAR FILTRO =================
-
             void AplicarFiltro()
             {
-                DateTime? desde =
-                    fechaDesde.SelectedDate;
-
-                DateTime? hasta =
-                    fechaHasta.SelectedDate;
+                DateTime? desde = fechaDesde.SelectedDate;
+                DateTime? hasta = fechaHasta.SelectedDate;
 
                 if (desde.HasValue &&
                     hasta.HasValue &&
@@ -3178,29 +3056,22 @@ namespace CafeDeMamaOliPOS
                 }
 
                 desdeAplicado = desde;
-
                 hastaAplicado = hasta;
 
                 RefrescarReporte();
             }
 
-            // ================= MOVER FECHAS =================
-
             void MoverFecha(int dias)
             {
                 try
                 {
-                    DateTime? nuevaDesde =
-                        desdeAplicado;
-
-                    DateTime? nuevaHasta =
-                        hastaAplicado;
+                    DateTime? nuevaDesde = desdeAplicado;
+                    DateTime? nuevaHasta = hastaAplicado;
 
                     if (!nuevaDesde.HasValue &&
                         !nuevaHasta.HasValue)
                     {
                         nuevaDesde = DateTime.Today;
-
                         nuevaHasta = DateTime.Today;
                     }
 
@@ -3210,11 +3081,8 @@ namespace CafeDeMamaOliPOS
                     DateTime? destinoHasta =
                         nuevaHasta?.AddDays(dias);
 
-                    fechaDesde.SelectedDate =
-                        destinoDesde;
-
-                    fechaHasta.SelectedDate =
-                        destinoHasta;
+                    fechaDesde.SelectedDate = destinoDesde;
+                    fechaHasta.SelectedDate = destinoHasta;
 
                     AplicarFiltro();
                 }
@@ -3225,8 +3093,6 @@ namespace CafeDeMamaOliPOS
                 }
             }
 
-            // ================= GENERADOR DE BOTONES =================
-
             void AgregarBoton(
                 string texto,
                 Action accion,
@@ -3235,19 +3101,11 @@ namespace CafeDeMamaOliPOS
                 var boton = new Button
                 {
                     Content = texto,
-
                     Height = 32,
-
-                    Padding =
-                        new Thickness(10, 5, 10, 5),
-
-                    Margin =
-                        new Thickness(0, 15, 6, 5),
-
+                    Padding = new Thickness(10, 5, 10, 5),
+                    Margin = new Thickness(0, 15, 6, 5),
                     FontSize = 11,
-
                     FontWeight = FontWeights.Bold,
-
                     Cursor = Cursors.Hand
                 };
 
@@ -3255,46 +3113,32 @@ namespace CafeDeMamaOliPOS
                     ? "RedButtonStyle"
                     : "OutlineRedButtonStyle";
 
-                if (TryFindResource(estilo)
-                    is Style buttonStyle)
+                if (TryFindResource(estilo) is Style buttonStyle)
                 {
                     boton.Style = buttonStyle;
                 }
 
-                boton.Click += (s, e) =>
-                    accion();
+                boton.Click += (s, e) => accion();
 
                 controles.Children.Add(boton);
             }
-
-            // ================= DÍA ANTERIOR =================
 
             AgregarBoton(
                 "◀ Anterior",
                 () => MoverFecha(-1));
 
-            // ================= DÍA ACTUAL =================
-
             AgregarBoton(
                 "Hoy",
                 () =>
                 {
-                    fechaDesde.SelectedDate =
-                        DateTime.Today;
-
-                    fechaHasta.SelectedDate =
-                        DateTime.Today;
-
+                    fechaDesde.SelectedDate = DateTime.Today;
+                    fechaHasta.SelectedDate = DateTime.Today;
                     AplicarFiltro();
                 });
-
-            // ================= DÍA SIGUIENTE =================
 
             AgregarBoton(
                 "Siguiente ▶",
                 () => MoverFecha(1));
-
-            // ================= ÚLTIMOS 7 DÍAS =================
 
             AgregarBoton(
                 "7 días",
@@ -3308,8 +3152,6 @@ namespace CafeDeMamaOliPOS
 
                     AplicarFiltro();
                 });
-
-            // ================= MES ACTUAL =================
 
             AgregarBoton(
                 "Este mes",
@@ -3327,27 +3169,19 @@ namespace CafeDeMamaOliPOS
                     AplicarFiltro();
                 });
 
-            // ================= TODO EL HISTORIAL =================
-
             AgregarBoton(
                 "Todo",
                 () =>
                 {
                     fechaDesde.SelectedDate = null;
-
                     fechaHasta.SelectedDate = null;
-
                     AplicarFiltro();
                 });
-
-            // ================= FILTRO PERSONALIZADO =================
 
             AgregarBoton(
                 "🔍 Filtrar",
                 AplicarFiltro,
                 true);
-
-            // ================= VALIDACIÓN DE CALENDARIOS =================
 
             fechaDesde.DateValidationError += (s, e) =>
             {
@@ -3371,12 +3205,9 @@ namespace CafeDeMamaOliPOS
                     MessageBoxImage.Warning);
             };
 
-            // ================= BARRAS DE DESPLAZAMIENTO =================
-
             tabla.CanUserAddRows = false;
 
             tabla.EnableRowVirtualization = true;
-
             tabla.EnableColumnVirtualization = true;
 
             ScrollViewer.SetVerticalScrollBarVisibility(
@@ -3387,10 +3218,7 @@ namespace CafeDeMamaOliPOS
                 tabla,
                 ScrollBarVisibility.Auto);
 
-            // ================= AGREGAR FILTROS A LA VENTANA =================
-
             panelPrincipal.Children.Add(barraFiltros);
-
             panelPrincipal.Children.Add(tabla);
 
             _filtrosReportes.Add(
@@ -3399,10 +3227,6 @@ namespace CafeDeMamaOliPOS
 
             RefrescarReporte();
         }
-
-        // =========================================================
-        // OBTENER NOMBRE DEL PERÍODO PARA EXCEL
-        // =========================================================
 
         private string ObtenerPeriodoArchivo(DataGrid tabla)
         {
@@ -3415,9 +3239,9 @@ namespace CafeDeMamaOliPOS
             return DateTime.Today.ToString("yyyyMMdd");
         }
 
-        // =========================================================
-        // REPORTE BOLETAS Y FACTURAS CON FILTROS
-        // =========================================================
+        // =====================================================
+        // REPORTE DE BOLETAS Y FACTURAS
+        // =====================================================
 
         private void BtnOpenWinRepComprobantes_Click(
             object sender, RoutedEventArgs e)
@@ -3436,28 +3260,21 @@ namespace CafeDeMamaOliPOS
         {
             var comprobantes =
                 ObtenerVentasFiltradas(desde, hasta)
-
-                .Where(s =>
-                    s.DocType == "Boleta" ||
-                    s.DocType == "Factura")
-
-                .OrderByDescending(s => s.Date)
-
-                .ToList();
+                    .Where(s =>
+                        s.DocType == "Boleta" ||
+                        s.DocType == "Factura")
+                    .OrderByDescending(s => s.Date)
+                    .ToList();
 
             DgComprobantes.ItemsSource =
                 comprobantes;
 
             decimal totalBoletas = comprobantes
-
                 .Where(s => s.DocType == "Boleta")
-
                 .Sum(s => s.GrandTotal);
 
             decimal totalFacturas = comprobantes
-
                 .Where(s => s.DocType == "Factura")
-
                 .Sum(s => s.GrandTotal);
 
             decimal totalPropinas =
@@ -3486,9 +3303,9 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
-        // REPORTE VENTAS INTERNAS CON FILTROS
-        // =========================================================
+        // =====================================================
+        // REPORTE DE VENTAS INTERNAS
+        // =====================================================
 
         private void BtnOpenWinRepInternas_Click(
             object sender, RoutedEventArgs e)
@@ -3507,12 +3324,9 @@ namespace CafeDeMamaOliPOS
         {
             var rows =
                 ObtenerVentasFiltradas(desde, hasta)
-
-                .Where(s => s.DocType == InternalType)
-
-                .OrderByDescending(s => s.Date)
-
-                .ToList();
+                    .Where(s => s.DocType == InternalType)
+                    .OrderByDescending(s => s.Date)
+                    .ToList();
 
             DgInternas.ItemsSource = rows;
 
@@ -3536,9 +3350,9 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
-        // REPORTE PRODUCTOS VENDIDOS CON FILTROS
-        // =========================================================
+        // =====================================================
+        // REPORTE DE PRODUCTOS VENDIDOS
+        // =====================================================
 
         private void BtnOpenWinRepProductos_Click(
             object sender, RoutedEventArgs e)
@@ -3559,11 +3373,8 @@ namespace CafeDeMamaOliPOS
                 ObtenerVentasFiltradas(desde, hasta);
 
             var ranking = ventas
-
                 .SelectMany(s => s.SoldItems)
-
                 .GroupBy(i => i.Name)
-
                 .Select(g => new ProductSalesRankingItem
                 {
                     ProductName = g.Key,
@@ -3574,22 +3385,16 @@ namespace CafeDeMamaOliPOS
                     TotalRevenue =
                         g.Sum(x => x.LineTotal)
                 })
-
                 .OrderByDescending(x => x.TotalQuantity)
-
                 .ThenByDescending(x => x.TotalRevenue)
-
                 .Select((item, index) =>
                 {
                     item.Rank = $"#{index + 1}";
-
                     return item;
                 })
-
                 .ToList();
 
-            DgProductosRanking.ItemsSource =
-                ranking;
+            DgProductosRanking.ItemsSource = ranking;
         }
 
         private void BtnCloseWinRepProductos_Click(
@@ -3599,9 +3404,9 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
-        // REPORTE CIERRES DE CAJA CON FILTROS
-        // =========================================================
+        // =====================================================
+        // REPORTE DE CIERRES DE CAJA
+        // =====================================================
 
         private void BtnOpenWinRepCierres_Click(
             object sender, RoutedEventArgs e)
@@ -3619,19 +3424,15 @@ namespace CafeDeMamaOliPOS
             DateTime? hasta)
         {
             var cierres = _shiftCloseHistory
-
                 .Where(c =>
                     FechaEnRango(
                         c.ClosedAt,
                         desde,
                         hasta))
-
                 .OrderByDescending(c => c.ClosedAt)
-
                 .ToList();
 
-            DgCierresTurno.ItemsSource =
-                cierres;
+            DgCierresTurno.ItemsSource = cierres;
         }
 
         private void BtnCloseWinRepCierres_Click(
@@ -3641,9 +3442,9 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        // =========================================================
-        // PERSISTENCIA DE DATOS
-        // =========================================================
+        // =====================================================
+        // PERSISTENCIA DE DATOS LOCALES
+        // =====================================================
 
         public class SalesState
         {
@@ -3674,37 +3475,24 @@ namespace CafeDeMamaOliPOS
             return new SalesState
             {
                 Boleta = _serieBoleta,
-
                 Factura = _serieFactura,
-
                 NextBoleta = _correlativoBoleta,
-
                 NextFactura = _correlativoFactura,
-
                 NextInterna = _correlativoInterno,
-
                 NextShift = _shiftCounter,
-
                 Sales = _completedSales.ToList(),
-
-                Movements =
-                    _currentShiftCashMovements.ToList(),
-
-                Closures =
-                    _shiftCloseHistory.ToList()
+                Movements = _currentShiftCashMovements.ToList(),
+                Closures = _shiftCloseHistory.ToList()
             };
         }
 
         private void RestoreState(SalesState state)
         {
             _serieBoleta = state.Boleta;
-
             _serieFactura = state.Factura;
 
             _correlativoBoleta = state.NextBoleta;
-
             _correlativoFactura = state.NextFactura;
-
             _correlativoInterno = state.NextInterna;
 
             _shiftCounter = state.NextShift;
@@ -3752,9 +3540,9 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
+        // =====================================================
         // RECUPERAR CORRELATIVOS
-        // =========================================================
+        // =====================================================
 
         private int NextAfterHistory(string serie)
         {
@@ -3782,18 +3570,19 @@ namespace CafeDeMamaOliPOS
             return checked(max + 1);
         }
 
-        // =========================================================
+        // =====================================================
         // GUARDAR ARCHIVO JSON
-        // =========================================================
+        // =====================================================
 
         private void SaveState()
         {
             string temporaryPath =
                 StatePath + ".tmp";
 
-            string json = JsonSerializer.Serialize(
-                CaptureState(),
-                StateOptions);
+            string json =
+                JsonSerializer.Serialize(
+                    CaptureState(),
+                    StateOptions);
 
             File.WriteAllText(
                 temporaryPath,
@@ -3814,9 +3603,9 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
-        // CARGAR HISTORIAL DE VENTAS
-        // =========================================================
+        // =====================================================
+        // CARGAR HISTORIAL
+        // =====================================================
 
         private void LoadSalesState()
         {
@@ -3857,9 +3646,7 @@ namespace CafeDeMamaOliPOS
                     }
 
                     if (state.Sales
-
                         .GroupBy(s => s.SerieCorrelativo)
-
                         .Any(g => g.Count() > 1))
                     {
                         throw new InvalidDataException(
@@ -3894,10 +3681,6 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
-        // GUARDADO SEGURO DE REGISTROS
-        // =========================================================
-
         private bool CommitState(Action change)
         {
             if (!_stateReady)
@@ -3918,7 +3701,6 @@ namespace CafeDeMamaOliPOS
                     StateOptions);
 
                 change();
-
                 SaveState();
 
                 return true;
@@ -3960,10 +3742,10 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
+        // =====================================================
         // DATOS FICTICIOS DEL 23 AL 28 DE NOVIEMBRE DE 2026
-        // EXCLUSIVAMENTE PARA EL MODO DEMOSTRACIÓN
-        // =========================================================
+        // CORREGIDOS CON IGV INCLUIDO
+        // =====================================================
 
         private void SeedDemoSales()
         {
@@ -4038,20 +3820,25 @@ namespace CafeDeMamaOliPOS
                         items.Add(new CartItem
                         {
                             ProductId = product.Id,
-
                             Name = product.Name,
-
                             UnitPrice = product.Price,
-
                             Quantity = 1 + (i % 2)
                         });
                     }
 
-                    decimal subtotal =
-                        items.Sum(v => v.LineTotal);
+                    // Precios finales con IGV incluido.
+
+                    decimal subtotal = Moneda(
+                        items.Sum(v => v.LineTotal));
+
+                    const decimal tasaDemo = 18m;
+
+                    decimal baseImponible = Moneda(
+                        subtotal /
+                        (1m + tasaDemo / 100m));
 
                     decimal igv =
-                        Math.Round(subtotal * 0.18m, 2);
+                        subtotal - baseImponible;
 
                     string method =
                         methods[
@@ -4071,12 +3858,7 @@ namespace CafeDeMamaOliPOS
                         new CompletedSaleRecord
                         {
                             Date = new DateTime(
-                                2026,
-                                11,
-                                day,
-                                9,
-                                0,
-                                0)
+                                2026, 11, day, 9, 0, 0)
                                 .AddMinutes(i * 25),
 
                             DocType = type,
@@ -4089,7 +3871,21 @@ namespace CafeDeMamaOliPOS
 
                             PaymentMethod = method,
 
-                            Total = subtotal + igv,
+                            GrossAmount = subtotal,
+
+                            DiscountPercent = 0m,
+
+                            DiscountAmount = 0m,
+
+                            IgvPercent = tasaDemo,
+
+                            TaxableBase = baseImponible,
+
+                            TaxAmount = igv,
+
+                            // No volver a sumar el IGV.
+
+                            Total = subtotal,
 
                             TipAmount = tip,
 
@@ -4098,8 +3894,6 @@ namespace CafeDeMamaOliPOS
                             IsClosedInShift = day < 28
                         });
                 }
-
-                // Cierres históricos del 23 al 27.
 
                 if (day < 28)
                 {
@@ -4117,12 +3911,7 @@ namespace CafeDeMamaOliPOS
                             CashierName = "Cajero DEMO",
 
                             ClosedAt = new DateTime(
-                                2026,
-                                11,
-                                day,
-                                13,
-                                0,
-                                0),
+                                2026, 11, day, 13, 0, 0),
 
                             TotalSales =
                                 daily.Sum(s => s.Total),
@@ -4143,17 +3932,15 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
+        // =====================================================
         // EXPORTAR BOLETAS Y FACTURAS FILTRADAS
-        // =========================================================
+        // =====================================================
 
         private void BtnExportComprobantes_Click(
             object sender, RoutedEventArgs e)
         {
             var registros = DgComprobantes.Items
-
                 .OfType<CompletedSaleRecord>()
-
                 .ToList();
 
             if (registros.Count == 0)
@@ -4175,17 +3962,15 @@ namespace CafeDeMamaOliPOS
                 registros);
         }
 
-        // =========================================================
+        // =====================================================
         // EXPORTAR VENTAS INTERNAS FILTRADAS
-        // =========================================================
+        // =====================================================
 
         private void BtnExportInternas_Click(
             object sender, RoutedEventArgs e)
         {
             var registros = DgInternas.Items
-
                 .OfType<CompletedSaleRecord>()
-
                 .ToList();
 
             if (registros.Count == 0)
@@ -4207,9 +3992,9 @@ namespace CafeDeMamaOliPOS
                 registros);
         }
 
-        // =========================================================
-        // EXPORTACIÓN GENERAL DE VENTAS
-        // =========================================================
+        // =====================================================
+        // EXPORTACIÓN CON DESGLOSE HISTÓRICO DEL IGV
+        // =====================================================
 
         private void ExportSales(
             string name,
@@ -4227,6 +4012,12 @@ namespace CafeDeMamaOliPOS
                 "Documento",
                 "Cliente",
                 "Método de Pago",
+                "Importe bruto PEN",
+                "Descuento %",
+                "Descuento PEN",
+                "IGV %",
+                "Base imponible PEN",
+                "IGV incluido PEN",
                 "Consumo PEN",
                 "Propina PEN",
                 "Total PEN",
@@ -4247,6 +4038,18 @@ namespace CafeDeMamaOliPOS
 
                 s.PaymentMethod,
 
+                (object?)s.GrossAmount ?? string.Empty,
+
+                (object?)s.DiscountPercent ?? string.Empty,
+
+                (object?)s.DiscountAmount ?? string.Empty,
+
+                (object?)s.IgvPercent ?? string.Empty,
+
+                (object?)s.TaxableBase ?? string.Empty,
+
+                (object?)s.TaxAmount ?? string.Empty,
+
                 s.Total,
 
                 s.TipAmount,
@@ -4262,17 +4065,15 @@ namespace CafeDeMamaOliPOS
                 data);
         }
 
-        // =========================================================
-        // EXPORTAR PRODUCTOS FILTRADOS
-        // =========================================================
+        // =====================================================
+        // EXPORTAR PRODUCTOS
+        // =====================================================
 
         private void BtnExportProductos_Click(
             object sender, RoutedEventArgs e)
         {
             var registros = DgProductosRanking.Items
-
                 .OfType<ProductSalesRankingItem>()
-
                 .ToList();
 
             if (registros.Count == 0)
@@ -4298,11 +4099,8 @@ namespace CafeDeMamaOliPOS
             var data = registros.Select(r => new object[]
             {
                 r.Rank,
-
                 r.ProductName,
-
                 r.TotalQuantity,
-
                 r.TotalRevenue
             });
 
@@ -4315,17 +4113,15 @@ namespace CafeDeMamaOliPOS
                 data);
         }
 
-        // =========================================================
-        // EXPORTAR CIERRES DE CAJA FILTRADOS
-        // =========================================================
+        // =====================================================
+        // EXPORTAR CIERRES DE CAJA
+        // =====================================================
 
         private void BtnExportCierres_Click(
             object sender, RoutedEventArgs e)
         {
             var registros = DgCierresTurno.Items
-
                 .OfType<ShiftCloseRecord>()
-
                 .ToList();
 
             if (registros.Count == 0)
@@ -4355,19 +4151,12 @@ namespace CafeDeMamaOliPOS
             var data = registros.Select(s => new object[]
             {
                 s.ShiftNumber,
-
                 s.CashierName,
-
                 s.ClosedAt.ToString("dd/MM/yyyy HH:mm:ss"),
-
                 s.TotalSales,
-
                 s.TotalTips,
-
                 s.CashIn,
-
                 s.CashOut,
-
                 s.FinalDrawer
             });
 
@@ -4380,9 +4169,9 @@ namespace CafeDeMamaOliPOS
                 data);
         }
 
-        // =========================================================
+        // =====================================================
         // GENERADOR DE ARCHIVOS EXCEL XLSX
-        // =========================================================
+        // =====================================================
 
         private void ExportExcel(
             string name,
@@ -4400,8 +4189,7 @@ namespace CafeDeMamaOliPOS
 
                 FileName =
                     (_demoMode ? "DEMO_" : "") +
-                    name +
-                    ".xlsx"
+                    name + ".xlsx"
             };
 
             if (dialog.ShowDialog() != true)
@@ -4429,8 +4217,7 @@ namespace CafeDeMamaOliPOS
                 var allRows = new[]
                 {
                     headers.Cast<object>().ToArray()
-                }
-                .Concat(data);
+                }.Concat(data);
 
                 foreach (var row in allRows)
                 {
@@ -4438,20 +4225,15 @@ namespace CafeDeMamaOliPOS
 
                     var element = new XElement(
                         ns + "row",
+                        new XAttribute("r", rowNumber));
 
-                        new XAttribute(
-                            "r",
-                            rowNumber));
-
-                    for (int col = 0;
-                        col < row.Length;
-                        col++)
+                    for (int col = 0; col < row.Length; col++)
                     {
                         object value = row[col];
 
                         string cellReference =
-                            ObtenerColumnaExcel(col + 1)
-                            + rowNumber;
+                            ObtenerColumnaExcel(col + 1) +
+                            rowNumber;
 
                         var cell = new XElement(
                             ns + "c",
@@ -4459,9 +4241,6 @@ namespace CafeDeMamaOliPOS
                             new XAttribute(
                                 "r",
                                 cellReference));
-
-                        // Los valores numéricos se exportan
-                        // como números reales de Excel.
 
                         if (value is decimal ||
                             value is int ||
@@ -4530,12 +4309,8 @@ namespace CafeDeMamaOliPOS
                                 "Type",
                                 rel.NamespaceName + "/" + kind),
 
-                            new XAttribute(
-                                "Target",
-                                target));
+                            new XAttribute("Target", target));
                     }
-
-                    // ================= TIPOS DE CONTENIDO =================
 
                     Part(
                         "[Content_Types].xml",
@@ -4547,8 +4322,7 @@ namespace CafeDeMamaOliPOS
                                 ct + "Default",
 
                                 new XAttribute(
-                                    "Extension",
-                                    "rels"),
+                                    "Extension", "rels"),
 
                                 new XAttribute(
                                     "ContentType",
@@ -4558,8 +4332,7 @@ namespace CafeDeMamaOliPOS
                                 ct + "Default",
 
                                 new XAttribute(
-                                    "Extension",
-                                    "xml"),
+                                    "Extension", "xml"),
 
                                 new XAttribute(
                                     "ContentType",
@@ -4588,8 +4361,6 @@ namespace CafeDeMamaOliPOS
                                     "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))
                         ));
 
-                    // ================= RELACIONES =================
-
                     Part(
                         "_rels/.rels",
 
@@ -4601,8 +4372,6 @@ namespace CafeDeMamaOliPOS
                                 "officeDocument",
                                 "xl/workbook.xml")));
 
-                    // ================= LIBRO EXCEL =================
-
                     var sheetDefinition = new XElement(
                         ns + "sheet",
 
@@ -4611,12 +4380,10 @@ namespace CafeDeMamaOliPOS
                             _demoMode ? "DEMO" : "Reporte"),
 
                         new XAttribute(
-                            "sheetId",
-                            "1"),
+                            "sheetId", "1"),
 
                         new XAttribute(
-                            rel + "id",
-                            "rId1"));
+                            rel + "id", "rId1"));
 
                     var workbook = new XElement(
                         ns + "workbook",
@@ -4644,31 +4411,23 @@ namespace CafeDeMamaOliPOS
                                 "worksheet",
                                 "worksheets/sheet1.xml")));
 
-                    // ================= ANCHO DE COLUMNAS =================
-
                     var columns = new XElement(
                         ns + "cols",
 
                         new XElement(
                             ns + "col",
 
-                            new XAttribute(
-                                "min",
-                                1),
+                            new XAttribute("min", 1),
 
                             new XAttribute(
                                 "max",
                                 headers.Length),
 
                             new XAttribute(
-                                "width",
-                                24),
+                                "width", 24),
 
                             new XAttribute(
-                                "customWidth",
-                                1)));
-
-                    // ================= FILTRO AUTOMÁTICO EXCEL =================
+                                "customWidth", 1)));
 
                     string ultimaColumna =
                         ObtenerColumnaExcel(headers.Length);
@@ -4682,8 +4441,6 @@ namespace CafeDeMamaOliPOS
                             ultimaColumna +
                             rowNumber));
 
-                    // ================= CONGELAR ENCABEZADO =================
-
                     var sheetViews = new XElement(
                         ns + "sheetViews",
 
@@ -4691,29 +4448,22 @@ namespace CafeDeMamaOliPOS
                             ns + "sheetView",
 
                             new XAttribute(
-                                "workbookViewId",
-                                0),
+                                "workbookViewId", 0),
 
                             new XElement(
                                 ns + "pane",
 
                                 new XAttribute(
-                                    "ySplit",
-                                    1),
+                                    "ySplit", 1),
 
                                 new XAttribute(
-                                    "topLeftCell",
-                                    "A2"),
+                                    "topLeftCell", "A2"),
 
                                 new XAttribute(
-                                    "activePane",
-                                    "bottomLeft"),
+                                    "activePane", "bottomLeft"),
 
                                 new XAttribute(
-                                    "state",
-                                    "frozen"))));
-
-                    // ================= CREAR HOJA =================
+                                    "state", "frozen"))));
 
                     var worksheet = new XElement(
                         ns + "worksheet",
@@ -4751,10 +4501,6 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        // =========================================================
-        // CONVERTIR NÚMERO A COLUMNA DE EXCEL
-        // =========================================================
-
         private string ObtenerColumnaExcel(int numero)
         {
             string columna = string.Empty;
@@ -4764,8 +4510,8 @@ namespace CafeDeMamaOliPOS
                 numero--;
 
                 columna =
-                    (char)('A' + (numero % 26))
-                    + columna;
+                    (char)('A' + (numero % 26)) +
+                    columna;
 
                 numero /= 26;
             }
@@ -4828,7 +4574,7 @@ namespace CafeDeMamaOliPOS
                     "#374151"));
     }
 
-    // ================= DETALLE DEL CARRITO =================
+    // ================= CARRITO =================
 
     public class CartItem : INotifyPropertyChanged
     {
@@ -4851,19 +4597,16 @@ namespace CafeDeMamaOliPOS
 
                 PropertyChanged?.Invoke(
                     this,
-
                     new PropertyChangedEventArgs(
                         nameof(Quantity)));
 
                 PropertyChanged?.Invoke(
                     this,
-
                     new PropertyChangedEventArgs(
                         nameof(LineTotal)));
 
                 PropertyChanged?.Invoke(
                     this,
-
                     new PropertyChangedEventArgs(
                         nameof(LineTotalFormatted)));
             }
@@ -4899,7 +4642,10 @@ namespace CafeDeMamaOliPOS
             = string.Empty;
     }
 
-    // ================= SESIÓN DE VENTA =================
+    // =========================================================
+    // SESIÓN DE VENTA
+    // NUEVAS PROPIEDADES PARA IGV Y DESCUENTOS
+    // =========================================================
 
     public class SaleSession
     {
@@ -4915,13 +4661,31 @@ namespace CafeDeMamaOliPOS
             = new ObservableCollection<CartItem>();
 
         public decimal DiscountPercent { get; set; }
-            = 0;
+            = 0m;
 
         public decimal IgvPercent { get; set; }
             = 18m;
 
+        // Importe bruto de los productos.
+
+        public decimal GrossAmount { get; set; }
+
+        // Importe del descuento aplicado.
+
+        public decimal DiscountAmount { get; set; }
+
+        // Base imponible sin impuesto.
+
+        public decimal TaxableBase { get; set; }
+
+        // Importe del IGV incluido.
+
+        public decimal TaxAmount { get; set; }
+
+        // Total final de la venta.
+
         public decimal CachedTotal { get; set; }
-            = 0;
+            = 0m;
 
         public string ComprobanteType { get; set; }
             = "Boleta";
@@ -4935,10 +4699,9 @@ namespace CafeDeMamaOliPOS
         public string FacturaDireccion { get; set; }
             = string.Empty;
 
-        public string SessionTitle => IsTakeaway
-
+        public string SessionTitle =>
+            IsTakeaway
             ? $"🛵 Para Llevar #{SessionId}"
-
             : $"☕ Venta #{SessionId}";
 
         public string CustomerSummary =>
@@ -4952,7 +4715,10 @@ namespace CafeDeMamaOliPOS
             $"S/ {CachedTotal:F2}";
     }
 
-    // ================= HISTORIAL DE VENTAS =================
+    // =========================================================
+    // HISTORIAL DE VENTAS
+    // CONSERVAR IMPORTES Y DESCUENTOS APLICADOS
+    // =========================================================
 
     public class CompletedSaleRecord
     {
@@ -4972,6 +4738,21 @@ namespace CafeDeMamaOliPOS
 
         public string PaymentMethod { get; set; }
             = "Efectivo";
+
+        // Los registros anteriores conservan sus importes.
+        // Null significa que no existe un desglose histórico.
+
+        public decimal? GrossAmount { get; set; }
+
+        public decimal? DiscountPercent { get; set; }
+
+        public decimal? DiscountAmount { get; set; }
+
+        public decimal? IgvPercent { get; set; }
+
+        public decimal? TaxableBase { get; set; }
+
+        public decimal? TaxAmount { get; set; }
 
         public decimal Total { get; set; }
 
