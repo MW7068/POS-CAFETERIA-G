@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using PosCafeteria.Dominio;
@@ -130,6 +129,7 @@ public sealed class ServicioVentas : IVentaServicio
 
         decimal descuentoPct = decimal.Round(request.Cobro.DescuentoPorcentaje, 2, MidpointRounding.AwayFromZero);
         decimal propina = decimal.Round(request.Cobro.Propina, 2, MidpointRounding.AwayFromZero);
+        decimal recibido = decimal.Round(request.Cobro.MontoRecibido, 2, MidpointRounding.AwayFromZero);
 
         if (descuentoPct < 0m || descuentoPct > 100m)
             return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.Validacion, "El porcentaje de descuento debe estar entre 0 y 100.");
@@ -145,6 +145,9 @@ public sealed class ServicioVentas : IVentaServicio
             var pagoPrevio = await _almacen.ObtenerPagoPorVentaIdAsync(ventaPrevia.Id);
             var compPrevio = await _almacen.ObtenerComprobantePorVentaIdAsync(ventaPrevia.Id);
 
+            bool esDigital = metodoPago is MetodoPago.YapePlin or MetodoPago.Tarjeta;
+            bool montoCoincide = !esDigital || pagoPrevio?.MontoTotal == recibido;
+
             bool datosCoinciden =
                 ventaPrevia.Id == request.BorradorId &&
                 ventaPrevia.UsuarioId == request.UsuarioId &&
@@ -152,7 +155,8 @@ public sealed class ServicioVentas : IVentaServicio
                 ventaPrevia.Descuento == descuentoPct &&
                 pagoPrevio is not null &&
                 pagoPrevio.Metodo == metodoPago &&
-                pagoPrevio.MontoPropina == propina;
+                pagoPrevio.MontoPropina == propina &&
+                montoCoincide;
 
             if (!datosCoinciden || pagoPrevio is null || compPrevio is null)
             {
@@ -215,7 +219,7 @@ public sealed class ServicioVentas : IVentaServicio
         decimal bruto = venta.SubtotalBruto;
         decimal descuentoMonetario = decimal.Round(bruto * (descuentoPct / 100m), 2, MidpointRounding.AwayFromZero);
         decimal consumoNeto = decimal.Round(bruto - descuentoMonetario, 2, MidpointRounding.AwayFromZero);
-        decimal recibido = decimal.Round(request.Cobro.MontoRecibido, 2, MidpointRounding.AwayFromZero);
+        decimal totalEsperado = decimal.Round(consumoNeto + propina, 2, MidpointRounding.AwayFromZero);
 
         if (metodoPago == MetodoPago.SinCobroAutorizado)
         {
@@ -224,12 +228,16 @@ public sealed class ServicioVentas : IVentaServicio
         }
         else if (metodoPago == MetodoPago.Efectivo)
         {
-            if (recibido < consumoNeto + propina)
+            if (recibido < totalEsperado)
                 return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.Validacion, "El efectivo recibido es menor al total a pagar.");
         }
-        else if (!request.Cobro.ConfirmacionDigitalManual)
+        else
         {
-            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.Validacion, "Debe confirmar manualmente la recepción del cobro digital.");
+            if (!request.Cobro.ConfirmacionDigitalManual)
+                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.Validacion, "Debe confirmar manualmente la recepción del cobro digital.");
+
+            if (recibido != totalEsperado)
+                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.Validacion, "En cobros digitales el importe recibido debe coincidir exactamente con el importe esperado.");
         }
 
         string? clienteNombre = null;

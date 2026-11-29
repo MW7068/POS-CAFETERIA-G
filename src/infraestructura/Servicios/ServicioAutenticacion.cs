@@ -58,9 +58,14 @@ public sealed class ServicioAutenticacion
         RolUsuario rol,
         AutorizacionAdminRequest autorizacion)
     {
+        ArgumentNullException.ThrowIfNull(autorizacion);
+
         var auth = await ValidadorAutorizacionAdmin.ValidarAsync(_almacen, autorizacion);
         if (!auth.Exitoso)
-            return ResultadoOperacion<UsuarioAutenticadoDto>.Fallo(auth.Error!.Codigo, auth.Error.Mensaje);
+        {
+            var error = auth.Error ?? new ErrorContrato(CodigosErrorPos.NoAutorizado, "Autorización administrativa inválida.");
+            return ResultadoOperacion<UsuarioAutenticadoDto>.Fallo(error.Codigo, error.Mensaje);
+        }
 
         if (string.IsNullOrWhiteSpace(nombreUsuario))
             return ResultadoOperacion<UsuarioAutenticadoDto>.Fallo(CodigosErrorPos.Validacion, "El nombre de usuario es obligatorio.");
