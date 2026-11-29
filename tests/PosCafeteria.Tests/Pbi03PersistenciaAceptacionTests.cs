@@ -9,22 +9,22 @@ using Xunit;
 
 namespace PosCafeteria.Tests;
 
-public class Pbi03PersistenciaATDDTests : IDisposable
+public class Pbi03PersistenciaAceptacionTests : IDisposable
 {
     private readonly string _carpeta;
     private readonly string _rutaDb;
 
-    public Pbi03PersistenciaATDDTests()
+    public Pbi03PersistenciaAceptacionTests()
     {
         // Base de datos independiente para cada prueba.
         _carpeta = Path.Combine(
             Path.GetTempPath(),
-            "PosCafeteriaATDD",
+            "PosCafeteriaAceptacion",
             Guid.NewGuid().ToString("N"));
 
         Directory.CreateDirectory(_carpeta);
 
-        _rutaDb = Path.Combine(_carpeta, "atdd.db");
+        _rutaDb = Path.Combine(_carpeta, "aceptacion.db");
 
         using var contexto = CrearContexto();
 
@@ -59,7 +59,7 @@ public class Pbi03PersistenciaATDDTests : IDisposable
         return (categoria.Id, producto.Id);
     }
 
-    // ATDD-01
+    // CA-01
     [Fact]
     public void RegistrarProductoConCategoria_ConservaDatosTrasReinicio()
     {
@@ -86,7 +86,7 @@ public class Pbi03PersistenciaATDDTests : IDisposable
         Assert.True(categoria.Activa);
     }
 
-    // ATDD-02
+    // CA-02
     [Fact]
     public void ActualizarProducto_ConservaNombreYPrecioTrasReinicio()
     {
@@ -118,7 +118,7 @@ public class Pbi03PersistenciaATDDTests : IDisposable
         Assert.Equal(0, actualizado.Stock);
     }
 
-    // ATDD-03
+    // CA-03
     [Fact]
     public void DesactivarYReactivarProducto_ConservaRegistroYEstado()
     {
@@ -163,7 +163,7 @@ public class Pbi03PersistenciaATDDTests : IDisposable
         Assert.Single(verificacion.Productos);
     }
 
-    // ATDD-04
+    // CA-04
     [Fact]
     public void DesactivarCategoria_ConservaProductosYRelaciones()
     {
@@ -200,7 +200,7 @@ public class Pbi03PersistenciaATDDTests : IDisposable
         Assert.Single(verificacion.Productos);
     }
 
-    // ATDD-05
+    // CA-05
     [Fact]
     public void RegistrarProductoConCategoriaInexistente_RechazaOperacion()
     {
@@ -233,7 +233,7 @@ public class Pbi03PersistenciaATDDTests : IDisposable
         Assert.Empty(verificacion.Productos);
     }
 
-    // ATDD-06
+    // CA-06
     [Fact]
     public void EliminarCategoriaReferenciada_RechazaOperacion()
     {
@@ -266,7 +266,7 @@ public class Pbi03PersistenciaATDDTests : IDisposable
             Assert.Contains(
                 "FOREIGN KEY constraint failed",
                 errorSqlite.Message);
-                    }
+        }
 
         // Se conservan los datos existentes.
         using var verificacion = CrearContexto();
