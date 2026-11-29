@@ -15,6 +15,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Xml.Linq;
 using Microsoft.Win32;
+using System.Threading.Tasks;
+using PosCafeteria.Dominio.Contratos;
 
 namespace CafeDeMamaOliPOS
 {
@@ -111,7 +113,6 @@ namespace CafeDeMamaOliPOS
         {
             InitializeComponent();
 
-            LoadCatalog();
             LoadSalesState();
             InitializeFirstSession();
             FilterProducts();
