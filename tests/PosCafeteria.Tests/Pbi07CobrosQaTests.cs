@@ -22,22 +22,14 @@ public class Pbi07CobrosQaTests
     }
 
     [Fact]
-    public void DescuentoEImpuestoIncluido_18Con10PorCiento_Calcula1620Base1373EImpuesto247()
+    public void DescuentoSobreConsumoBruto_18Con10PorCiento_CalculaConsumoNeto1620()
     {
-        var cafe = new Producto("CafÃ© Especial", 9.00m, stock: 20, stockMinimo: 2, categoriaId: 1);
         var venta = new Venta(usuarioId: 1, ModalidadVenta.Local, numeroMesa: 1);
         venta.AgregarDetalle(1, 2, 9.00m, "Café Especial"); // Bruto = 18.00
         venta.AplicarDescuento(10m);    // 10% -> 16.20
 
-        decimal tasaPorcentual = 18m;
-        decimal baseImponible = decimal.Round(venta.Total / (1m + tasaPorcentual / 100m), 2, MidpointRounding.AwayFromZero);
-        decimal impuesto = decimal.Round(venta.Total - baseImponible, 2, MidpointRounding.AwayFromZero);
-
         Assert.Equal(18.00m, venta.SubtotalBruto);
         Assert.Equal(16.20m, venta.Total);
-        Assert.Equal(13.73m, baseImponible);
-        Assert.Equal(2.47m, impuesto);
-        Assert.Equal(venta.Total, baseImponible + impuesto);
     }
 
     [Fact]
@@ -271,4 +263,5 @@ public class Pbi07CobrosQaTests
         }
     }
 }
+
 
