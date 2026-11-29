@@ -1631,79 +1631,131 @@ namespace CafeDeMamaOliPOS
         {
             RecalculateVueltoOrTip();
         }
+        // =========================================================
+        // VALIDACIÓN DE IMPORTES MONETARIOS
+        // =========================================================
 
-        private void RecalculateVueltoOrTip()
+        private bool TryLeerMontoRecibido(out decimal monto)
         {
-            if (TxtVuelto == null ||
-                _activeSession == null ||
-                LblVueltoOPropina == null ||
-                BannerCardTipInfo == null ||
-                TxtMontoRecibido == null ||
-                LblMontoRecibido == null ||
-                CmbPaymentMethod == null)
-                return;
+        monto = 0m;
 
-            string metodo =
-                (CmbPaymentMethod.SelectedItem as ComboBoxItem)
-                ?.Content?.ToString() ?? "Efectivo";
+         if (TxtMontoRecibido == null)
+        return false;
 
-            bool isTarjeta = metodo == "Tarjeta";
+        string texto = TxtMontoRecibido.Text
+        .Trim()
+        .Replace(",", ".");
 
-            LblMontoRecibido.Text = isTarjeta
-                ? "Monto Cobrado POS (S/)"
-                : "Monto Recibido (S/)";
+        if (!Regex.IsMatch(texto, @"^[0-9]+(\.[0-9]{1,2})?$"))
+        {
+        return false;
+        }
 
-            LblVueltoOPropina.Text = isTarjeta
-                ? "Propina Tarjeta (S/)"
-                : "Vuelto (S/)";
+        return decimal.TryParse(
+        texto,
+        NumberStyles.AllowDecimalPoint,
+        CultureInfo.InvariantCulture,
+        out monto
+            ) && monto >= 0m;
+        }
+        private void RecalculateVueltoOrTip()
+{
+    if (TxtVuelto == null ||
+        _activeSession == null ||
+        LblVueltoOPropina == null ||
+        BannerCardTipInfo == null ||
+        TxtMontoRecibido == null ||
+        LblMontoRecibido == null ||
+        CmbPaymentMethod == null)
+    {
+        return;
+    }
 
-            if (decimal.TryParse(
-                TxtMontoRecibido.Text.Replace(",", "."),
-                NumberStyles.Any,
-                CultureInfo.InvariantCulture,
-                out decimal recibido))
-            {
-                decimal diff =
-                    recibido - _activeSession.CachedTotal;
+    string metodo =
+        (CmbPaymentMethod.SelectedItem as ComboBoxItem)
+        ?.Content?.ToString() ?? string.Empty;
 
-                if (diff < 0)
-                {
-                    TxtVuelto.Text = "Falta monto";
-                    TxtVuelto.Foreground = Brushes.Red;
+    bool esEfectivo =
+        metodo == "Efectivo";
 
-                    BannerCardTipInfo.Visibility =
-                        Visibility.Collapsed;
-                }
-                else
-                {
-                    TxtVuelto.Text =
-                        $"S/ {diff:F2}";
+    bool esDigital =
+        metodo == "Tarjeta" ||
+        metodo == "Yape / Plin" ||
+        metodo == "Yape" ||
+        metodo == "Plin";
 
-                    TxtVuelto.Foreground =
-                        CrearColor("#059669");
+    decimal total =
+        _activeSession.CachedTotal;
 
-                    if (isTarjeta && diff > 0)
-                    {
-                        TxtBannerCardTip.Text =
-                            $"🎁 Se registrará Propina de S/ {diff:F2}";
+    BannerCardTipInfo.Visibility =
+        Visibility.Collapsed;
 
-                        BannerCardTipInfo.Visibility =
-                            Visibility.Visible;
-                    }
-                    else
-                    {
-                        BannerCardTipInfo.Visibility =
-                            Visibility.Collapsed;
-                    }
-                }
+    LblMontoRecibido.Text = esEfectivo
+        ? "Monto Recibido (S/)"
+        : "Monto Cobrado (S/)";
+
+    LblVueltoOPropina.Text = esEfectivo
+        ? "Vuelto (S/)"
+        : "Validación de pago";
+
+    if (!esEfectivo && !esDigital)
+    {
+        TxtVuelto.Text = "Seleccione método de pago";
+        TxtVuelto.Foreground = Brushes.Red;
+
+        return;
+    }
+
+    if (!TryLeerMontoRecibido(out decimal recibido))
+    {
+        TxtVuelto.Text = "Monto inválido";
+        TxtVuelto.Foreground = Brushes.Red;
+
+        return;
+    }
+
+    decimal diferencia = recibido - total;
+
+    // =====================================================
+    // PAGO EN EFECTIVO
+    // =====================================================
+
+    if (esEfectivo)
+    {
+        if (diferencia < 0m)
+        {
+            TxtVuelto.Text = "Falta monto";
+            TxtVuelto.Foreground = Brushes.Red;
+
+            return;
+        }
+
+        TxtVuelto.Text = $"S/ {diferencia:F2}";
+
+        TxtVuelto.Foreground =
+            CrearColor("#059669");
+
+        return;
+    }
+
+    // =====================================================
+    // PAGO DIGITAL
+    // =====================================================
+
+    if (recibido != total)
+             {
+            TxtVuelto.Text = "Importe incorrecto";
+
+             TxtVuelto.Foreground =
+            Brushes.Red;
+
+                 return;
             }
-            else
-            {
-                TxtVuelto.Text = "S/ 0.00";
 
-                BannerCardTipInfo.Visibility =
-                    Visibility.Collapsed;
-            }
+            TxtVuelto.Text = "Importe correcto";
+
+            TxtVuelto.Foreground =
+        CrearColor("#059669");
         }
 
         // =====================================================
@@ -2011,75 +2063,106 @@ namespace CafeDeMamaOliPOS
 
             // ================= VALIDAR MONTO =================
 
-            if (!decimal.TryParse(
-                TxtMontoRecibido.Text.Replace(",", "."),
-                NumberStyles.Any,
-                CultureInfo.InvariantCulture,
-                out decimal recibido))
-            {
-                MessageBox.Show(
-                    "Ingrese un monto recibido válido.",
-                    "Monto Inválido",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+if (!TryLeerMontoRecibido(out decimal recibido))
+{
+    MessageBox.Show(
+        "Ingrese un monto recibido válido.",
+        "Monto Inválido",
+        MessageBoxButton.OK,
+        MessageBoxImage.Warning);
 
-                return;
+    return;
+}
+
+decimal totalVenta =
+    _activeSession.CachedTotal;
+
+bool esEfectivo =
+    metodoPago == "Efectivo";
+
+bool esDigital =
+    metodoPago == "Tarjeta" ||
+    metodoPago == "Yape / Plin" ||
+    metodoPago == "Yape" ||
+    metodoPago == "Plin";
+
+if (!esEfectivo && !esDigital)
+{
+    MessageBox.Show(
+        "Seleccione un método de pago válido.",
+        "Método de Pago",
+        MessageBoxButton.OK,
+        MessageBoxImage.Warning);
+
+    return;
+}
+
+// =========================================================
+// VALIDACIÓN DE EFECTIVO
+// =========================================================
+
+if (esEfectivo && recibido < totalVenta)
+{
+    MessageBox.Show(
+        "El monto recibido es menor al total a pagar.",
+        "Monto Insuficiente",
+        MessageBoxButton.OK,
+        MessageBoxImage.Warning);
+
+    return;
+}
+
+// =========================================================
+// VALIDACIÓN DE PAGOS DIGITALES
+// =========================================================
+
+if (esDigital && recibido != totalVenta)
+{
+    MessageBox.Show(
+        "El importe del pago digital debe ser exacto.\n\n" +
+        $"Total de la venta: S/ {totalVenta:F2}\n" +
+        $"Monto recibido: S/ {recibido:F2}\n\n" +
+        "Los pagos digitales no generan vuelto " +
+        "ni propinas automáticas.",
+        "Importe Digital Incorrecto",
+        MessageBoxButton.OK,
+        MessageBoxImage.Warning);
+
+    return;
+}
+
+// =========================================================
+// CONFIRMACIÓN MANUAL DE PAGO DIGITAL
+// =========================================================
+
+            if (esDigital)
+        {
+        var confirmacion = MessageBox.Show(
+        "¿Confirma haber verificado la recepción del pago?\n\n" +
+        $"Método: {metodoPago}\n" +
+        $"Importe: S/ {totalVenta:F2}",
+        "Confirmar Pago Digital",
+        MessageBoxButton.YesNo,
+        MessageBoxImage.Question);
+
+            if (confirmacion != MessageBoxResult.Yes)
+                {
+             return;
+                }
             }
 
-            if (recibido < _activeSession.CachedTotal)
-            {
-                MessageBox.Show(
-                    "El monto recibido es menor al total a pagar.",
-                    "Monto Insuficiente",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+            // =========================================================
+            // VUELTO EXCLUSIVO PARA PAGOS EN EFECTIVO
+            // =========================================================
 
-                return;
-            }
+                decimal diferencia =
+            recibido - totalVenta;
 
-            decimal diferencia =
-                recibido - _activeSession.CachedTotal;
+                decimal propinaTarjeta = 0m;
 
-            decimal propinaTarjeta = 0m;
-            decimal vueltoEfectivo = 0m;
-
-            if (metodoPago == "Tarjeta" && diferencia > 0)
-            {
-                propinaTarjeta = diferencia;
-
-                var respPropina = MessageBox.Show(
-                    "PAGO CON TARJETA - DIFERENCIA DETECTADA\n\n" +
-                    $"Total Consumo: S/ {_activeSession.CachedTotal:F2}\n" +
-                    $"Monto Cobrado POS: S/ {recibido:F2}\n" +
-                    $"Propina: S/ {propinaTarjeta:F2}\n\n" +
-                    "¿Confirmas registrar la propina?",
-                    "Confirmación de Propina",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (respPropina != MessageBoxResult.Yes)
-                    return;
-            }
-            else if (metodoPago != "Tarjeta" &&
-                     diferencia > 0)
-            {
-                vueltoEfectivo = diferencia;
-            }
-
-            // ================= EVITAR DUPLICADOS =================
-
-            if (_completedSales.Any(
-                s => s.SerieCorrelativo == serieCorrelativo))
-            {
-                MessageBox.Show(
-                    "La numeración ya se encuentra registrada.",
-                    "Correlativo Duplicado",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                return;
-            }
-
+                decimal vueltoEfectivo = esEfectivo
+                ? diferencia
+                : 0m;
             // =================================================
             // GUARDAR IMPORTES HISTÓRICOS CORREGIDOS
             // =================================================
