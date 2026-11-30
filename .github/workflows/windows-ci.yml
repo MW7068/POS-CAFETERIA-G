@@ -1,0 +1,50 @@
+name: Windows CI (.NET 10)
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar SDK .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restaurar dependencias (sin suprimir NU1903)
+        run: dotnet restore POS-CAFETERIA-G.slnx
+
+      - name: Verificar formato en archivos C# modificados
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $baseRef = "origin/$env:GITHUB_BASE_REF"
+            $changed = git diff --name-only --diff-filter=ACMR "$baseRef...HEAD" -- '*.cs' | Where-Object { $_ -notlike '*Migraciones*' }
+          } else {
+            $changed = git diff --name-only --diff-filter=ACMR HEAD~1 HEAD -- '*.cs' | Where-Object { $_ -notlike '*Migraciones*' }
+          }
+
+          if ($changed -and $changed.Count -gt 0) {
+            Write-Host "Verificando formato en:"
+            $changed | ForEach-Object { Write-Host " - $_" }
+            dotnet format POS-CAFETERIA-G.slnx --verify-no-changes --no-restore --include @changed
+          } else {
+            Write-Host "No hay archivos .cs modificados para verificar formato."
+          }
+
+      - name: Compilar solucion completa (incluye WPF)
+        run: dotnet build POS-CAFETERIA-G.slnx --configuration Release --no-restore
+
+      - name: Ejecutar pruebas automatizadas
+        run: dotnet test POS-CAFETERIA-G.slnx --configuration Release --no-build --verbosity normal
