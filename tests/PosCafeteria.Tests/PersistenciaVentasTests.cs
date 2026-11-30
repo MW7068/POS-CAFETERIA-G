@@ -34,6 +34,18 @@ public class PersistenciaVentasTests : IDisposable
         return new CafeteriaDbContext(_opciones);
     }
 
+    private static int CrearUsuarioBase(CafeteriaDbContext contexto, string nombreUsuario = "cajero_test")
+    {
+        var existente = contexto.Set<Usuario>().FirstOrDefault(u => u.NombreUsuario == nombreUsuario);
+        if (existente is not null)
+            return existente.Id;
+
+        var usuario = Usuario.Crear(nombreUsuario, "123456", RolUsuario.Cajero);
+        contexto.Set<Usuario>().Add(usuario);
+        contexto.SaveChanges();
+        return usuario.Id;
+    }
+
     [Fact]
     public void Guardar_PermiteRecuperarVentaConSusDetalles()
     {
@@ -44,6 +56,8 @@ public class PersistenciaVentasTests : IDisposable
 
         using (var contexto = CrearContexto())
         {
+            var usuarioId = CrearUsuarioBase(contexto);
+
             var cafe = new Producto
             {
                 Nombre = "Cafe",
@@ -64,7 +78,7 @@ public class PersistenciaVentasTests : IDisposable
             cafeId = cafe.Id;
             panId = pan.Id;
 
-            var venta = new Venta();
+            var venta = new Venta(usuarioId);
             venta.AgregarProducto(cafe, 2);
             venta.AgregarProducto(pan, 3);
             fecha = venta.Fecha;
@@ -109,6 +123,8 @@ public class PersistenciaVentasTests : IDisposable
 
         using (var contexto = CrearContexto())
         {
+            var usuarioId = CrearUsuarioBase(contexto);
+
             var producto = new Producto
             {
                 Nombre = "Cafe",
@@ -120,7 +136,7 @@ public class PersistenciaVentasTests : IDisposable
             contexto.SaveChanges();
             productoId = producto.Id;
 
-            var venta = new Venta();
+            var venta = new Venta(usuarioId);
             venta.AgregarProducto(producto, 2);
 
             ventaId = new RepositorioVentas(contexto)
@@ -176,7 +192,8 @@ public class PersistenciaVentasTests : IDisposable
 
         using (var contexto = CrearContexto())
         {
-            var venta = new Venta();
+            var usuarioId = CrearUsuarioBase(contexto);
+            var venta = new Venta(usuarioId);
 
             venta.AgregarProducto(productoId, 2, 5.00m);
             venta.AgregarProducto(999999, 1, 3.00m);

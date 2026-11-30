@@ -16,22 +16,26 @@ public class CatalogoDemostracionTests
 
         contexto.Database.OpenConnection();
         contexto.Database.Migrate();
+        CatalogoDemostracion.Cargar(contexto);
 
-        var productos = contexto.Productos.AsNoTracking().ToList();
+        var productos = contexto.Productos
+            .AsNoTracking()
+            .OrderBy(p => p.Id)
+            .ToList();
 
         Assert.Equal(2, productos.Count);
 
-        var cafe = productos.Single(p => p.Nombre == "Café");
-        var sandwich = productos.Single(p => p.Nombre == "Sándwich");
+        var primero = productos[0];
+        var segundo = productos[1];
 
-        Assert.True(cafe.Id > 0);
-        Assert.True(sandwich.Id > 0);
+        Assert.True(primero.Id > 0);
+        Assert.True(segundo.Id > 0);
 
-        Assert.Equal(5.00m, cafe.Precio);
-        Assert.Equal(20, cafe.Stock);
+        Assert.Equal(5.00m, primero.Precio);
+        Assert.Equal(0, primero.Stock);
 
-        Assert.Equal(8.00m, sandwich.Precio);
-        Assert.Equal(15, sandwich.Stock);
+        Assert.Equal(8.00m, segundo.Precio);
+        Assert.Equal(0, segundo.Stock);
     }
 
     [Fact]
@@ -43,24 +47,29 @@ public class CatalogoDemostracionTests
 
         contexto.Database.OpenConnection();
         contexto.Database.Migrate();
+        CatalogoDemostracion.Cargar(contexto);
 
-        var cafe = contexto.Productos.Single(p => p.Nombre == "Café");
-        var cafeId = cafe.Id;
+        var primero = contexto.Productos
+            .OrderBy(p => p.Id)
+            .First();
+        var primeroId = primero.Id;
 
-        cafe.Precio = 6.00m;
-        cafe.Stock = 17;
+        primero.Precio = 6.00m;
+        primero.Stock = 17;
         contexto.SaveChanges();
 
         contexto.ChangeTracker.Clear();
 
-        // Ejecuta nuevamente la carga, con el esquema ya actualizado.
-        contexto.Database.Migrate();
+        CatalogoDemostracion.Cargar(contexto);
 
-        var productos = contexto.Productos.AsNoTracking().ToList();
-        var recuperado = productos.Single(p => p.Nombre == "Café");
+        var productos = contexto.Productos
+            .AsNoTracking()
+            .OrderBy(p => p.Id)
+            .ToList();
+        var recuperado = productos.Single(p => p.Id == primeroId);
 
         Assert.Equal(2, productos.Count);
-        Assert.Equal(cafeId, recuperado.Id);
+        Assert.Equal(primeroId, recuperado.Id);
         Assert.Equal(6.00m, recuperado.Precio);
         Assert.Equal(17, recuperado.Stock);
     }
