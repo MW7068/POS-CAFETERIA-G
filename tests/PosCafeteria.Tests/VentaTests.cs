@@ -94,7 +94,7 @@ public class VentaTests
     }
     private static void AsignarIdVenta(Venta venta, int id)
     {
-    typeof(Venta).GetProperty(nameof(Venta.Id))!.SetValue(venta, id);
+        typeof(Venta).GetProperty(nameof(Venta.Id))!.SetValue(venta, id);
     }
 
     [Fact]

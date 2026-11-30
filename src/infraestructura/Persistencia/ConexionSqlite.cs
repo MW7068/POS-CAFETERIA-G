@@ -14,49 +14,49 @@ public static class ConexionSqlite
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "CafeMamaOli", "datos", "pos.db");
 
-internal static string ResolverRuta(string? rutaArchivo)
-{
-    return ResolverRutaEnCarpeta(
-        rutaArchivo,
-        Environment.GetEnvironmentVariable("RUTA_DB"),
-        Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData));
-}
-
-internal static string ResolverRutaEnCarpeta(
-    string? rutaArchivo,
-    string? rutaConfigurada,
-    string carpetaLocal)
-{
-    ArgumentException.ThrowIfNullOrWhiteSpace(carpetaLocal);
-
-    string? ruta = string.IsNullOrWhiteSpace(rutaArchivo)
-        ? rutaConfigurada
-        : rutaArchivo;
-
-    if (!string.IsNullOrWhiteSpace(ruta))
+    internal static string ResolverRuta(string? rutaArchivo)
     {
-        return ruta == ":memory:"
-            ? ruta
-            : Path.GetFullPath(ruta);
+        return ResolverRutaEnCarpeta(
+            rutaArchivo,
+            Environment.GetEnvironmentVariable("RUTA_DB"),
+            Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData));
     }
 
-    string nueva = Path.Combine(
-        carpetaLocal, "CafeMamaOli", "datos", "pos.db");
-
-    string anterior = Path.Combine(
-        carpetaLocal, "CafeMamaOli", "POS", "cafeteria.db");
-
-    // No crear una base nueva ignorando los datos anteriores.
-    if (!File.Exists(nueva) && File.Exists(anterior))
+    internal static string ResolverRutaEnCarpeta(
+        string? rutaArchivo,
+        string? rutaConfigurada,
+        string carpetaLocal)
     {
-        throw new InvalidOperationException(
-            "Se encontró una base en la ruta anterior. " +
-            "Indique esa ruta para respaldar sus datos.");
-    }
+        ArgumentException.ThrowIfNullOrWhiteSpace(carpetaLocal);
 
-    return nueva;
-}
+        string? ruta = string.IsNullOrWhiteSpace(rutaArchivo)
+            ? rutaConfigurada
+            : rutaArchivo;
+
+        if (!string.IsNullOrWhiteSpace(ruta))
+        {
+            return ruta == ":memory:"
+                ? ruta
+                : Path.GetFullPath(ruta);
+        }
+
+        string nueva = Path.Combine(
+            carpetaLocal, "CafeMamaOli", "datos", "pos.db");
+
+        string anterior = Path.Combine(
+            carpetaLocal, "CafeMamaOli", "POS", "cafeteria.db");
+
+        // No crear una base nueva ignorando los datos anteriores.
+        if (!File.Exists(nueva) && File.Exists(anterior))
+        {
+            throw new InvalidOperationException(
+                "Se encontró una base en la ruta anterior. " +
+                "Indique esa ruta para respaldar sus datos.");
+        }
+
+        return nueva;
+    }
 
 
     public static CafeteriaDbContext CrearContexto(string? rutaArchivo = null, bool cargarDemo = false,

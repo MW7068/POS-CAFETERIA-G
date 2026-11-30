@@ -224,7 +224,7 @@ public class MigracionHistoricaTests
                  'SoloDatoDePrueba', 2, 1);
             """);
 
-        
+
         Ejecutar(conexion, """
             INSERT INTO "Ventas"
                 ("Id", "Fecha", "UsuarioId",

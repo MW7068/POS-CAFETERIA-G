@@ -92,10 +92,10 @@ public class CafeteriaDbContext : DbContext
             // Los documentos vacios no deben bloquear
             // la existencia de varios clientes sin documento.
             entidad.HasIndex(c => new
-                {
-                    c.TipoDocumento,
-                    c.NumeroDocumento
-                })
+            {
+                c.TipoDocumento,
+                c.NumeroDocumento
+            })
                 .IsUnique()
                 .HasFilter("\"NumeroDocumento\" <> ''");
         });

@@ -13,6 +13,8 @@ coverage/
 *.db
 *.db-shm
 *.db-wal
+*.cobro-pendiente
+*.cobro-pendiente.lock
 *.sqlite
 *.sqlite3
 .env
