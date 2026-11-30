@@ -3,7 +3,7 @@ using PosCafeteria.Dominio;
 
 namespace PosCafeteria.Infraestructura.Persistencia;
 
-public class CafeteriaDbContext : DbContext
+public partial class CafeteriaDbContext : DbContext
 {
     public CafeteriaDbContext(
         DbContextOptions<CafeteriaDbContext> options)

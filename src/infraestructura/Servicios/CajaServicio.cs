@@ -12,33 +12,21 @@ namespace PosCafeteria.Infraestructura.Servicios;
 public sealed class CajaServicio : ICajaServicio
 {
     private readonly CafeteriaDbContext _contexto;
-    private readonly AutenticacionServicio _autenticacion;
     private readonly ConcurrentDictionary<Guid, bool> _anulacionesProcesadas = new();
 
-    public CajaServicio(CafeteriaDbContext contexto, AutenticacionServicio autenticacion)
+    public CajaServicio(CafeteriaDbContext contexto)
     {
         _contexto = contexto ?? throw new ArgumentNullException(nameof(contexto));
-        _autenticacion = autenticacion ?? throw new ArgumentNullException(nameof(autenticacion));
     }
 
     public async Task<ResultadoOperacion<int>> AbrirTurnoAsync(AbrirTurnoRequest request)
     {
         if (request is null || request.UsuarioId <= 0 || request.MontoApertura < 0m)
-        {
-            return ResultadoOperacion<int>.Fallo(
-                CodigosErrorPos.Validacion,
-                "Datos de apertura inválidos.");
-        }
+            return ResultadoOperacion<int>.Fallo(CodigosErrorPos.Validacion, "Datos de apertura inválidos.");
 
-        bool yaExisteAbierta = await _contexto.Cajas
-            .AnyAsync(c => c.Estado == EstadoCaja.Abierta);
-
+        bool yaExisteAbierta = await _contexto.Cajas.AnyAsync(c => c.Estado == EstadoCaja.Abierta);
         if (yaExisteAbierta)
-        {
-            return ResultadoOperacion<int>.Fallo(
-                CodigosErrorPos.TurnoYaAbierto,
-                "Ya existe un turno de caja abierto.");
-        }
+            return ResultadoOperacion<int>.Fallo(CodigosErrorPos.TurnoYaAbierto, "Ya existe un turno de caja abierto.");
 
         var caja = Caja.Abrir(request.UsuarioId, request.MontoApertura);
         _contexto.Cajas.Add(caja);
@@ -50,19 +38,11 @@ public sealed class CajaServicio : ICajaServicio
     public async Task<ResultadoOperacion> RegistrarMovimientoCajaAsync(RegistrarMovimientoCajaRequest request)
     {
         if (request is null || request.TurnoId <= 0 || request.UsuarioId <= 0 || request.Monto <= 0m || string.IsNullOrWhiteSpace(request.Motivo))
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.Validacion,
-                "Datos del movimiento de caja inválidos.");
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.Validacion, "Datos del movimiento de caja inválidos.");
 
         var caja = await _contexto.Cajas.FirstOrDefaultAsync(c => c.Id == request.TurnoId);
         if (caja is null || caja.Estado != EstadoCaja.Abierta)
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.TurnoCerradoOInexistente,
-                "El turno de caja no existe o no está abierto.");
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.TurnoCerradoOInexistente, "El turno de caja no existe o no está abierto.");
 
         TipoMovimientoCaja tipo = request.TipoMovimiento.Trim().ToUpperInvariant() switch
         {
@@ -94,26 +74,14 @@ public sealed class CajaServicio : ICajaServicio
     public async Task<ResultadoOperacion<ResumenCierreDto>> CerrarTurnoAsync(CerrarTurnoRequest request)
     {
         if (request is null || request.TurnoId <= 0 || request.UsuarioId <= 0 || request.EfectivoContado < 0m)
-        {
-            return ResultadoOperacion<ResumenCierreDto>.Fallo(
-                CodigosErrorPos.Validacion,
-                "Datos de cierre inválidos.");
-        }
+            return ResultadoOperacion<ResumenCierreDto>.Fallo(CodigosErrorPos.Validacion, "Datos de cierre inválidos.");
 
         var caja = await _contexto.Cajas.FirstOrDefaultAsync(c => c.Id == request.TurnoId);
         if (caja is null)
-        {
-            return ResultadoOperacion<ResumenCierreDto>.Fallo(
-                CodigosErrorPos.TurnoCerradoOInexistente,
-                "El turno de caja no existe.");
-        }
+            return ResultadoOperacion<ResumenCierreDto>.Fallo(CodigosErrorPos.TurnoCerradoOInexistente, "El turno de caja no existe.");
 
         if (caja.Estado == EstadoCaja.Cerrada)
-        {
-            return ResultadoOperacion<ResumenCierreDto>.Fallo(
-                CodigosErrorPos.EstadoInvalido,
-                "El turno de caja ya se encuentra cerrado.");
-        }
+            return ResultadoOperacion<ResumenCierreDto>.Fallo(CodigosErrorPos.EstadoInvalido, "El turno de caja ya se encuentra cerrado.");
 
         var movimientos = await _contexto.MovimientosCaja
             .AsNoTracking()
@@ -122,8 +90,7 @@ public sealed class CajaServicio : ICajaServicio
 
         decimal totalDigitalFueraGaveta = await _contexto.Pagos
             .AsNoTracking()
-            .Where(p => p.CajaId == caja.Id &&
-                        (p.Metodo == MetodoPago.YapePlin || p.Metodo == MetodoPago.Tarjeta))
+            .Where(p => p.CajaId == caja.Id && (p.Metodo == MetodoPago.YapePlin || p.Metodo == MetodoPago.Tarjeta))
             .SumAsync(p => p.MontoTotal);
 
         caja.Cerrar(request.EfectivoContado, movimientos);
@@ -143,55 +110,30 @@ public sealed class CajaServicio : ICajaServicio
     public async Task<ResultadoOperacion> AnularVentaAsync(AnularVentaRequest request)
     {
         if (request is null || request.IdentificadorOperacion == Guid.Empty || request.VentaId <= 0 || request.TurnoActualId <= 0)
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.Validacion,
-                "Datos de anulación inválidos.");
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.Validacion, "Datos de anulación inválidos.");
 
         if (!_anulacionesProcesadas.TryAdd(request.IdentificadorOperacion, true))
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.OperacionDuplicada,
-                "Esta anulación ya fue procesada anteriormente.");
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.OperacionDuplicada, "Esta anulación ya fue procesada anteriormente.");
+
+        var validacionAdmin = await AutorizacionAdminHelper.VerificarAdminAsync(_contexto, request.Autorizacion);
+        if (!validacionAdmin.Exitoso)
+            return ResultadoOperacion.Fallo(validacionAdmin.Error!.Codigo, validacionAdmin.Error.Mensaje);
+
+        var admin = validacionAdmin.Valor!;
 
         var cajaActual = await _contexto.Cajas.FirstOrDefaultAsync(c => c.Id == request.TurnoActualId);
         if (cajaActual is null || cajaActual.Estado != EstadoCaja.Abierta)
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.TurnoCerradoOInexistente,
-                "El turno actual no existe o está cerrado.");
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.TurnoCerradoOInexistente, "El turno actual no existe o está cerrado.");
 
         var venta = await _contexto.Ventas
             .Include(v => v.Detalles)
             .FirstOrDefaultAsync(v => v.Id == request.VentaId);
 
         if (venta is null)
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.NoEncontrado,
-                "La venta indicada no existe.");
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.NoEncontrado, "La venta indicada no existe.");
 
         if (venta.Estado != EstadoVenta.Confirmada)
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.EstadoInvalido,
-                "Solo se pueden anular ventas confirmadas.");
-        }
-
-        var validacionAuth = _autenticacion.ValidarYConsumirAutorizacion(
-            request.Autorizacion,
-            tipoOperacionEsperado: "ANULAR_VENTA",
-            referenciaOperacionEsperada: venta.Id.ToString(),
-            importeEsperado: venta.Total);
-
-        if (!validacionAuth.Exitoso)
-        {
-            return validacionAuth;
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.EstadoInvalido, "Solo se pueden anular ventas confirmadas.");
 
         var pago = await _contexto.Pagos
             .AsNoTracking()
@@ -219,10 +161,10 @@ public sealed class CajaServicio : ICajaServicio
                 _contexto.MovimientosStock.Add(
                     MovimientoStock.Crear(
                         productoId: producto.Id,
-                        usuarioId: request.Autorizacion.AdminUsuarioId,
+                        usuarioId: admin.Id,
                         tipo: TipoMovimientoStock.EntradaProducto,
                         cantidad: detalle.Cantidad,
-                        motivo: $"Anulación venta #{venta.Id}",
+                        motivo: $"Anulación venta #{venta.Id} ({request.Autorizacion.Motivo})",
                         ventaId: venta.Id));
             }
         }
@@ -232,13 +174,14 @@ public sealed class CajaServicio : ICajaServicio
             _contexto.MovimientosCaja.Add(
                 CajaMovimiento.Crear(
                     cajaId: cajaActual.Id,
-                    usuarioId: request.Autorizacion.AdminUsuarioId,
+                    usuarioId: admin.Id,
                     tipo: TipoMovimientoCaja.Egreso,
                     origen: OrigenMovimientoCaja.Reembolso,
                     metodoPago: MetodoPago.Efectivo,
                     monto: pago.MontoTotal,
                     concepto: $"Reembolso por anulación de venta #{venta.Id}",
-                    ventaId: venta.Id));
+                    ventaId: venta.Id,
+                    observacion: request.Autorizacion.Motivo));
         }
 
         await _contexto.SaveChangesAsync();

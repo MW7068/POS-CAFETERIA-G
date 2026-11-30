@@ -12,22 +12,16 @@ namespace PosCafeteria.Infraestructura.Servicios;
 public sealed class VentaServicio : IVentaServicio
 {
     private readonly CafeteriaDbContext _contexto;
-    private readonly AutenticacionServicio _autenticacion;
 
-    public VentaServicio(CafeteriaDbContext contexto, AutenticacionServicio autenticacion)
+    public VentaServicio(CafeteriaDbContext contexto)
     {
         _contexto = contexto ?? throw new ArgumentNullException(nameof(contexto));
-        _autenticacion = autenticacion ?? throw new ArgumentNullException(nameof(autenticacion));
     }
 
     public async Task<ResultadoOperacion<BorradorDto>> GuardarBorradorAsync(GuardarBorradorRequest request)
     {
         if (request is null || request.UsuarioId <= 0 || request.Lineas is null || request.Lineas.Count == 0)
-        {
-            return ResultadoOperacion<BorradorDto>.Fallo(
-                CodigosErrorPos.Validacion,
-                "Debe indicar usuario y al menos una línea en el borrador.");
-        }
+            return ResultadoOperacion<BorradorDto>.Fallo(CodigosErrorPos.Validacion, "Debe indicar usuario y al menos una línea en el borrador.");
 
         Venta? venta = null;
         if (request.BorradorId.HasValue && request.BorradorId.Value > 0)
@@ -37,23 +31,13 @@ public sealed class VentaServicio : IVentaServicio
                 .FirstOrDefaultAsync(v => v.Id == request.BorradorId.Value);
 
             if (venta is null)
-            {
-                return ResultadoOperacion<BorradorDto>.Fallo(
-                    CodigosErrorPos.NoEncontrado,
-                    "El borrador indicado no existe.");
-            }
+                return ResultadoOperacion<BorradorDto>.Fallo(CodigosErrorPos.NoEncontrado, "El borrador indicado no existe.");
 
             if (venta.Estado != EstadoVenta.Borrador)
-            {
-                return ResultadoOperacion<BorradorDto>.Fallo(
-                    CodigosErrorPos.EstadoInvalido,
-                    "Solo se pueden modificar ventas en estado borrador.");
-            }
+                return ResultadoOperacion<BorradorDto>.Fallo(CodigosErrorPos.EstadoInvalido, "Solo se pueden modificar ventas en estado borrador.");
 
             foreach (var detalleExistente in venta.Detalles.ToList())
-            {
                 venta.QuitarDetalle(detalleExistente.ProductoId, detalleExistente.Observacion);
-            }
         }
         else
         {
@@ -74,18 +58,10 @@ public sealed class VentaServicio : IVentaServicio
         foreach (var linea in request.Lineas)
         {
             if (linea.Cantidad <= 0 || !productos.TryGetValue(linea.ProductoId, out var producto))
-            {
-                return ResultadoOperacion<BorradorDto>.Fallo(
-                    CodigosErrorPos.Validacion,
-                    $"Línea inválida para el producto #{linea.ProductoId}.");
-            }
+                return ResultadoOperacion<BorradorDto>.Fallo(CodigosErrorPos.Validacion, $"Línea inválida para el producto #{linea.ProductoId}.");
 
             if (!producto.Activo)
-            {
-                return ResultadoOperacion<BorradorDto>.Fallo(
-                    CodigosErrorPos.EstadoInvalido,
-                    $"El producto '{producto.Nombre}' está inactivo.");
-            }
+                return ResultadoOperacion<BorradorDto>.Fallo(CodigosErrorPos.EstadoInvalido, $"El producto '{producto.Nombre}' está inactivo.");
 
             string? obs = string.IsNullOrWhiteSpace(linea.Observaciones)
                 ? request.ObservacionesGenerales
@@ -112,11 +88,7 @@ public sealed class VentaServicio : IVentaServicio
     public async Task<ResultadoOperacion<IReadOnlyList<BorradorDto>>> ObtenerBorradoresAsync(int usuarioId)
     {
         if (usuarioId <= 0)
-        {
-            return ResultadoOperacion<IReadOnlyList<BorradorDto>>.Fallo(
-                CodigosErrorPos.Validacion,
-                "Usuario inválido.");
-        }
+            return ResultadoOperacion<IReadOnlyList<BorradorDto>>.Fallo(CodigosErrorPos.Validacion, "Usuario inválido.");
 
         var borradores = await _contexto.Ventas
             .AsNoTracking()
@@ -131,10 +103,7 @@ public sealed class VentaServicio : IVentaServicio
             .Where(p => productoIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id);
 
-        var resultado = borradores
-            .Select(b => MapearBorrador(b, null, productos))
-            .ToList();
-
+        var resultado = borradores.Select(b => MapearBorrador(b, null, productos)).ToList();
         return ResultadoOperacion<IReadOnlyList<BorradorDto>>.Ok(resultado);
     }
 
@@ -150,48 +119,27 @@ public sealed class VentaServicio : IVentaServicio
             request.Cobro.DescuentoPorcentaje < 0m ||
             request.Cobro.DescuentoPorcentaje > 100m)
         {
-            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                CodigosErrorPos.Validacion,
-                "Datos de confirmación de venta inválidos.");
+            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.Validacion, "Datos de confirmación de venta inválidos.");
         }
 
         string opId = request.IdentificadorOperacion.ToString();
-        bool yaExiste = await _contexto.Ventas
-            .AsNoTracking()
-            .AnyAsync(v => v.IdentificadorOperacion == opId);
-
+        bool yaExiste = await _contexto.Ventas.AsNoTracking().AnyAsync(v => v.IdentificadorOperacion == opId);
         if (yaExiste)
-        {
-            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                CodigosErrorPos.OperacionDuplicada,
-                "La operación de confirmación ya fue registrada.");
-        }
+            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.OperacionDuplicada, "La operación de confirmación ya fue registrada.");
 
         var caja = await _contexto.Cajas.FirstOrDefaultAsync(c => c.Id == request.TurnoId);
         if (caja is null || caja.Estado != EstadoCaja.Abierta)
-        {
-            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                CodigosErrorPos.TurnoCerradoOInexistente,
-                "El turno de caja no existe o está cerrado.");
-        }
+            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.TurnoCerradoOInexistente, "El turno de caja no existe o está cerrado.");
 
         var venta = await _contexto.Ventas
             .Include(v => v.Detalles)
             .FirstOrDefaultAsync(v => v.Id == request.BorradorId);
 
         if (venta is null)
-        {
-            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                CodigosErrorPos.NoEncontrado,
-                "El borrador de venta no existe.");
-        }
+            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.NoEncontrado, "El borrador de venta no existe.");
 
         if (venta.Estado != EstadoVenta.Borrador || venta.Detalles.Count == 0)
-        {
-            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                CodigosErrorPos.EstadoInvalido,
-                "La venta no está en estado borrador o no tiene detalles.");
-        }
+            return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.EstadoInvalido, "La venta no está en estado borrador o no tiene detalles.");
 
         MetodoPago metodoPago = request.Cobro.MetodoPago.Trim().ToUpperInvariant() switch
         {
@@ -202,36 +150,23 @@ public sealed class VentaServicio : IVentaServicio
             _ => throw new ArgumentException("Método de pago inválido.")
         };
 
-        venta.AplicarDescuento(request.Cobro.DescuentoPorcentaje);
-        decimal consumoNeto = metodoPago == MetodoPago.SinCobroAutorizado ? 0m : venta.Total;
-        decimal propina = metodoPago == MetodoPago.SinCobroAutorizado
-            ? 0m
-            : decimal.Round(request.Cobro.Propina, 2, MidpointRounding.AwayFromZero);
-
         bool requiereAutorizacion = request.Cobro.DescuentoPorcentaje > 0m || metodoPago == MetodoPago.SinCobroAutorizado;
         RolUsuario rolAutorizador = RolUsuario.Cajero;
 
         if (requiereAutorizacion)
         {
-            decimal? valorEsperado = metodoPago == MetodoPago.SinCobroAutorizado
-                ? venta.Total
-                : request.Cobro.DescuentoPorcentaje;
-
-            var validacionAuth = _autenticacion.ValidarYConsumirAutorizacion(
-                request.Autorizacion,
-                tipoOperacionEsperado: metodoPago == MetodoPago.SinCobroAutorizado ? "SIN_COBRO" : "DESCUENTO_VENTA",
-                referenciaOperacionEsperada: venta.Id.ToString(),
-                importeEsperado: valorEsperado);
-
-            if (!validacionAuth.Exitoso)
-            {
-                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                    validacionAuth.Error!.Codigo,
-                    validacionAuth.Error.Mensaje);
-            }
+            var validacionAdmin = await AutorizacionAdminHelper.VerificarAdminAsync(_contexto, request.Autorizacion);
+            if (!validacionAdmin.Exitoso)
+                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(validacionAdmin.Error!.Codigo, validacionAdmin.Error.Mensaje);
 
             rolAutorizador = RolUsuario.Administrador;
         }
+
+        venta.AplicarDescuento(request.Cobro.DescuentoPorcentaje);
+        decimal consumoNeto = metodoPago == MetodoPago.SinCobroAutorizado ? 0m : venta.Total;
+        decimal propina = metodoPago == MetodoPago.SinCobroAutorizado
+            ? 0m
+            : decimal.Round(request.Cobro.Propina, 2, MidpointRounding.AwayFromZero);
 
         await using var tx = await _contexto.Database.BeginTransactionAsync();
 
@@ -239,11 +174,7 @@ public sealed class VentaServicio : IVentaServicio
         {
             var producto = await _contexto.Productos.FirstOrDefaultAsync(p => p.Id == detalle.ProductoId);
             if (producto is null || !producto.Activo)
-            {
-                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                    CodigosErrorPos.NoEncontrado,
-                    $"Producto #{detalle.ProductoId} no disponible.");
-            }
+                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.NoEncontrado, $"Producto #{detalle.ProductoId} no disponible.");
 
             try
             {
@@ -251,9 +182,7 @@ public sealed class VentaServicio : IVentaServicio
             }
             catch (InvalidOperationException ex)
             {
-                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(
-                    CodigosErrorPos.StockInsuficiente,
-                    ex.Message);
+                return ResultadoOperacion<VentaConfirmadaDto>.Fallo(CodigosErrorPos.StockInsuficiente, ex.Message);
             }
 
             _contexto.MovimientosStock.Add(
@@ -308,9 +237,6 @@ public sealed class VentaServicio : IVentaServicio
         await _contexto.SaveChangesAsync();
         await tx.CommitAsync();
 
-        decimal totalPagado = pago.MontoTotal;
-        decimal vuelto = pago.Vuelto;
-
         var dto = new VentaConfirmadaDto(
             VentaId: venta.Id,
             SerieNumeroComprobante: $"INT-001-{venta.Id:D6}",
@@ -318,8 +244,8 @@ public sealed class VentaServicio : IVentaServicio
             BaseInformativa: consumoNeto,
             ImpuestoInformativo: 0m,
             Propina: propina,
-            TotalPagado: totalPagado,
-            Vuelto: vuelto);
+            TotalPagado: pago.MontoTotal,
+            Vuelto: pago.Vuelto);
 
         return ResultadoOperacion<VentaConfirmadaDto>.Ok(dto);
     }

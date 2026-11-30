@@ -65,7 +65,12 @@ public sealed class ComprobanteServicio : IComprobanteServicio
                 .FirstOrDefaultAsync();
         }
 
-        int siguienteNumero = await _contexto.Comprobantes.CountAsync() + 1;
+        int siguienteNumero = await _contexto.Ventas
+            .AsNoTracking()
+            .CountAsync(v => v.Estado == EstadoVenta.Confirmada || v.Estado == EstadoVenta.Anulada);
+        if (siguienteNumero <= 0)
+            siguienteNumero = 1;
+
         var comprobante = Comprobante.Emitir(venta, pago, "INT-001", siguienteNumero, clienteNombre);
 
         string resumen = $"{comprobante.NumeroFormateado} | Cliente: {comprobante.ClienteNombre} | Items: {venta.Detalles.Sum(d => d.Cantidad)} | Total: {comprobante.Total:0.00}";

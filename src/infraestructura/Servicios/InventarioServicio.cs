@@ -10,12 +10,10 @@ namespace PosCafeteria.Infraestructura.Servicios;
 public sealed class InventarioServicio : IInventarioServicio
 {
     private readonly CafeteriaDbContext _contexto;
-    private readonly AutenticacionServicio _autenticacion;
 
-    public InventarioServicio(CafeteriaDbContext contexto, AutenticacionServicio autenticacion)
+    public InventarioServicio(CafeteriaDbContext contexto)
     {
         _contexto = contexto ?? throw new ArgumentNullException(nameof(contexto));
-        _autenticacion = autenticacion ?? throw new ArgumentNullException(nameof(autenticacion));
     }
 
     public async Task<ResultadoOperacion> RegistrarMovimientoStockAsync(MovimientoStockRequest request)
@@ -27,19 +25,18 @@ public sealed class InventarioServicio : IInventarioServicio
             string.IsNullOrWhiteSpace(request.Motivo) ||
             request.AdminUsuarioId <= 0)
         {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.Validacion,
-                "Datos del movimiento de inventario inválidos.");
+            return ResultadoOperacion.Fallo(CodigosErrorPos.Validacion, "Datos del movimiento de inventario inválidos.");
         }
 
-        var validacionSesion = _autenticacion.ValidarSesionAdministrativaActiva(
-            request.SesionLocalId,
-            request.AdminUsuarioId);
+        var admin = await _contexto.Usuarios
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == request.AdminUsuarioId);
 
-        if (!validacionSesion.Exitoso)
-        {
-            return validacionSesion;
-        }
+        if (admin is null || !admin.Activo)
+            return ResultadoOperacion.Fallo(CodigosErrorPos.NoAutorizado, "Administrador no encontrado o inactivo.");
+
+        if (admin.Rol != RolUsuario.Administrador)
+            return ResultadoOperacion.Fallo(CodigosErrorPos.PermisoInsuficiente, "Solo un Administrador puede registrar movimientos manuales de inventario.");
 
         TipoMovimientoStock tipo = request.TipoMovimiento.Trim().ToUpperInvariant() switch
         {
@@ -50,11 +47,7 @@ public sealed class InventarioServicio : IInventarioServicio
 
         var producto = await _contexto.Productos.FirstOrDefaultAsync(p => p.Id == request.ProductoId);
         if (producto is null)
-        {
-            return ResultadoOperacion.Fallo(
-                CodigosErrorPos.NoEncontrado,
-                "El producto indicado no existe.");
-        }
+            return ResultadoOperacion.Fallo(CodigosErrorPos.NoEncontrado, "El producto indicado no existe.");
 
         try
         {
@@ -70,7 +63,7 @@ public sealed class InventarioServicio : IInventarioServicio
 
         var movimiento = MovimientoStock.Crear(
             productoId: producto.Id,
-            usuarioId: request.AdminUsuarioId,
+            usuarioId: admin.Id,
             tipo: tipo,
             cantidad: request.Cantidad,
             motivo: request.Motivo);
