@@ -894,7 +894,8 @@
                                              Checked="TakeawayDocType_Changed" FontWeight="Bold" FontSize="13"/>
                             </Grid>
 
-                            <TextBlock Text="Nombre y Apellido *" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Text="Deje los datos vacíos para Público General." TextWrapping="Wrap" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
+                            <TextBlock Text="Nombre y Apellido (opcional)" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
                             <TextBox x:Name="TxtTakeawayNombre" Height="32" Padding="8,0" VerticalContentAlignment="Center" Margin="0,0,0,8"/>
 
                             <Grid Margin="0,0,0,8">
@@ -904,12 +905,12 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
-                                    <TextBlock Text="DNI (8 dígitos) *" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="DNI (si registra cliente)" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
                                     <TextBox x:Name="TxtTakeawayDni" Height="32" Padding="8,0" VerticalContentAlignment="Center" MaxLength="8"
                                              PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Teléfono (Máx. 15 dígitos) *" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Teléfono (opcional)" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
                                     <TextBox x:Name="TxtTakeawayTelefono" Height="32" Padding="8,0" VerticalContentAlignment="Center" MaxLength="15"
                                              PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
                                 </StackPanel>
@@ -1879,6 +1880,22 @@
 
                     <TextBlock Text="Ingrese un usuario registrado en SQLite." FontSize="10.5"
                                Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+        <!-- Bloqueo de cobro incierto: no permite operar sobre otro carrito hasta resolverlo. -->
+        <Grid x:Name="PanelCobroPendiente" Grid.RowSpan="2" Panel.ZIndex="1000" Background="#B0000000"
+              Visibility="Collapsed" FocusManager.IsFocusScope="True" KeyboardNavigation.TabNavigation="Cycle">
+            <Border Background="White" CornerRadius="12" Padding="24" Width="500" MaxWidth="500"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock Text="Recuperar cobro pendiente" FontSize="21" FontWeight="Bold" Foreground="#B91C1C"/>
+                    <TextBlock Text="Identificador de operación" Margin="0,12,0,2"/>
+                    <TextBox x:Name="TxtIdCobroPendiente" IsReadOnly="True" BorderThickness="0" Background="#F3F4F6" Padding="6"/>
+                    <TextBlock x:Name="TxtEstadoCobroPendiente" TextWrapping="Wrap" Margin="0,12,0,16"/>
+                    <Button x:Name="BtnConsultarCobroPendiente" Content="Consultar resultado" Click="BtnConsultarCobroPendiente_Click"
+                            Style="{StaticResource RedButtonStyle}" Height="42"/>
+                    <TextBlock Text="Puede cerrar el POS y recuperar la misma operación al volver a iniciar sesión. No realice otro cobro." TextWrapping="Wrap" Margin="0,12,0,0"/>
                 </StackPanel>
             </Border>
         </Grid>

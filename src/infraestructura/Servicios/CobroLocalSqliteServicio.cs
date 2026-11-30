@@ -20,6 +20,53 @@ public sealed class CobroLocalSqliteServicio : ICobroLocalServicio
     private static ResultadoOperacion<VentaConfirmadaDto> Fallo(string codigo, string mensaje) =>
         ResultadoOperacion<VentaConfirmadaDto>.Fallo(codigo, mensaje);
 
+    public async Task<ResultadoOperacion<CobroRecuperadoDto>> RecuperarCobroLocalAsync(Guid operacionId, SesionUsuarioDto sesion)
+    {
+        if (operacionId == Guid.Empty)
+            return ResultadoOperacion<CobroRecuperadoDto>.Fallo(CodigosErrorPos.Validacion, "Identificador inválido.");
+        if (!_auth.SesionActiva(sesion))
+            return ResultadoOperacion<CobroRecuperadoDto>.Fallo(CodigosErrorPos.NoAutorizado, "Sesión no vigente.");
+
+        try
+        {
+            await using var ctx = ConexionSqlite.CrearContexto(_ruta);
+            await using var tx = await ctx.Database.BeginTransactionAsync();
+            var usuario = await ctx.Usuarios.AsNoTracking().SingleOrDefaultAsync(u => u.Id == sesion.UsuarioId && u.Activo);
+            if (usuario is null || (usuario.Rol != RolUsuario.Cajero && usuario.Rol != RolUsuario.Administrador))
+                return ResultadoOperacion<CobroRecuperadoDto>.Fallo(CodigosErrorPos.NoAutorizado, "Usuario no autorizado.");
+
+            string op = operacionId.ToString();
+            var venta = await ctx.Ventas.AsNoTracking().Include(v => v.Detalles)
+                .SingleOrDefaultAsync(v => v.IdentificadorOperacion == op);
+            if (venta is null)
+                return ResultadoOperacion<CobroRecuperadoDto>.Fallo(CodigosErrorPos.NoEncontrado, "No hay una venta confirmada con ese identificador.");
+            if (venta.UsuarioId != sesion.UsuarioId && usuario.Rol != RolUsuario.Administrador)
+                return ResultadoOperacion<CobroRecuperadoDto>.Fallo(CodigosErrorPos.NoAutorizado, "La operación pertenece a otro usuario.");
+
+            var pago = await ctx.Pagos.AsNoTracking().SingleOrDefaultAsync(p => p.VentaId == venta.Id);
+            var comprobante = await ctx.Comprobantes.AsNoTracking().SingleOrDefaultAsync(c => c.VentaId == venta.Id);
+            if (venta.Estado == EstadoVenta.Borrador || pago is null || comprobante is null ||
+                pago.MontoTotal != comprobante.Total || pago.MontoConsumo != venta.Total ||
+                await ctx.Ventas.AnyAsync(v => v.Id == venta.Id && EF.Property<bool>(v, "EsHistorica")))
+                return ResultadoOperacion<CobroRecuperadoDto>.Fallo(CodigosErrorPos.EstadoInvalido, "Operación encontrada pero incompleta o incompatible. No vuelva a cobrar.");
+
+            // El flujo local solo admite IGV informativo fijo de 18%. No altera importes históricos.
+            decimal baseInfo = decimal.Round(pago.MontoConsumo / 1.18m, 2, MidpointRounding.AwayFromZero);
+            var resultado = new VentaConfirmadaDto(venta.Id, comprobante.NumeroFormateado, pago.MontoConsumo,
+                baseInfo, pago.MontoConsumo - baseInfo, pago.MontoPropina, pago.MontoTotal, pago.Vuelto);
+            var lineas = venta.Detalles.Select(d => new LineaBorradorDto(d.ProductoId, d.NombreProducto,
+                d.Cantidad, d.PrecioUnitario, d.Subtotal, d.Observacion)).ToArray();
+            string metodo = pago.Metodo == MetodoPago.YapePlin ? "Yape / Plin" : pago.Metodo.ToString();
+            return ResultadoOperacion<CobroRecuperadoDto>.Ok(new CobroRecuperadoDto(resultado,
+                comprobante.ClienteNombre, comprobante.FechaEmisionUtc, metodo, pago.MontoRecibido,
+                venta.Estado.ToString(), lineas));
+        }
+        catch (Exception ex) when (ex is DbUpdateException or SqliteException or InvalidOperationException or ArgumentException or OverflowException or System.IO.IOException)
+        {
+            return ResultadoOperacion<CobroRecuperadoDto>.Fallo(CodigosErrorPos.EstadoInvalido, "No se pudo verificar el resultado. Conserve el identificador y vuelva a consultar.");
+        }
+    }
+
     public async Task<ResultadoOperacion<VentaConfirmadaDto>> ConfirmarCobroLocalAsync(CobroLocalRequest r, SesionUsuarioDto sesion)
     {
         if (!_auth.SesionActiva(sesion)) return Fallo(CodigosErrorPos.NoAutorizado, "Sesión no vigente.");
@@ -45,7 +92,7 @@ public sealed class CobroLocalSqliteServicio : ICobroLocalServicio
                 return Fallo(CodigosErrorPos.NoAutorizado, "Usuario no activo.");
             string op = r.OperacionId.ToString();
             if (await ctx.Ventas.AnyAsync(v => v.IdentificadorOperacion == op))
-                return Fallo(CodigosErrorPos.OperacionDuplicada, "La operación ya existe. No vuelva a cobrar; consulte el comprobante en SQLite.");
+                return Fallo(CodigosErrorPos.OperacionDuplicada, "La operación ya existe. Recupere el resultado con el mismo identificador.");
             var abiertas = await ctx.Cajas.Where(c => c.Estado == EstadoCaja.Abierta).Take(2).ToListAsync();
             if (abiertas.Count != 1 || abiertas[0].Id != r.TurnoId)
                 return Fallo(CodigosErrorPos.TurnoCerradoOInexistente, "No hay un turno de caja válido.");
@@ -68,7 +115,6 @@ public sealed class CobroLocalSqliteServicio : ICobroLocalServicio
                 venta.AsignarCliente(cliente.Id);
                 nombre = cliente.Nombre;
             }
-            else if (r.ParaLlevar) return Fallo(CodigosErrorPos.Validacion, "Registre el cliente antes de cobrar un pedido para llevar.");
             var ids = r.Lineas.Select(l => l.ProductoId).ToArray();
             var productos = await ctx.Productos.Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
             foreach (var l in r.Lineas)
@@ -114,7 +160,7 @@ public sealed class CobroLocalSqliteServicio : ICobroLocalServicio
         catch (Exception ex) when (ex is DbUpdateException or SqliteException or InvalidOperationException or ArgumentException or OverflowException)
         {
             // La transacción no confirmada se revierte al salir; el contexto se desecha.
-            return Fallo(CodigosErrorPos.EstadoInvalido, "No se pudo confirmar el cobro. Compruebe si existe la operación antes de reintentar.");
+            return Fallo(CodigosErrorPos.EstadoInvalido, "No se pudo confirmar el resultado del cobro. Utilice la recuperación de operación.");
         }
     }
 }

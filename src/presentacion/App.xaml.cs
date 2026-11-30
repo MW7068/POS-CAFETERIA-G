@@ -12,6 +12,7 @@ namespace PosCafeteria.Presentacion;
 public partial class App : Application
 {
     private CafeteriaDbContext? _contexto;
+    private RegistroCobroPendienteArchivo? _registroCobro;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -25,9 +26,10 @@ public partial class App : Application
             _contexto = ConexionSqlite.CrearContexto(ruta);
             if (_contexto.Database.GetPendingMigrations().Any())
                 throw new InvalidOperationException("La base tiene migraciones pendientes. Coordina su actualización con el responsable de persistencia.");
+            _registroCobro = new RegistroCobroPendienteArchivo(ruta);
             var autenticacion = new AutenticacionServicio(_contexto);
             var inventario = new InventarioServicio(_contexto, autenticacion);
-            MainWindow = new MainWindow(autenticacion, inventario, new ClienteSqliteServicio(ruta), new AperturaCajaSqliteServicio(ruta, autenticacion), new CobroLocalSqliteServicio(ruta, autenticacion), new HistorialGerenciaSqliteServicio(ruta, autenticacion), new BorradoresLocalSqliteServicio(ruta, autenticacion), new AnulacionLocalSqliteServicio(ruta, autenticacion), new UsuariosLocalSqliteServicio(ruta, autenticacion), new RespaldoLocalSqliteServicio(ruta, autenticacion));
+            MainWindow = new MainWindow(autenticacion, inventario, new ClienteSqliteServicio(ruta), new AperturaCajaSqliteServicio(ruta, autenticacion), new CobroLocalSqliteServicio(ruta, autenticacion), new HistorialGerenciaSqliteServicio(ruta, autenticacion), new BorradoresLocalSqliteServicio(ruta, autenticacion), new AnulacionLocalSqliteServicio(ruta, autenticacion), new UsuariosLocalSqliteServicio(ruta, autenticacion), new RespaldoLocalSqliteServicio(ruta, autenticacion), _registroCobro);
             MainWindow.Show();
         }
         catch (Exception ex)
@@ -40,6 +42,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _registroCobro?.Dispose();
         _contexto?.Dispose();
         base.OnExit(e);
     }

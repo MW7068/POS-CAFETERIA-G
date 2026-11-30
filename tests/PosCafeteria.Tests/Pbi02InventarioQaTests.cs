@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using Microsoft.Data.Sqlite;
@@ -102,7 +102,7 @@ public class Pbi02InventarioQaTests : IDisposable
         Assert.Equal(15, productoIntacto.Stock);
     }
 
-        [Fact]
+    [Fact]
     public void PersistenciaEnArchivoSqlite_TrasCerrarYReabrirContexto_ConservaDatos()
     {
         string carpetaBaseCompartida = Path.Combine(Path.GetTempPath(), "CafeMamaOli_QA");

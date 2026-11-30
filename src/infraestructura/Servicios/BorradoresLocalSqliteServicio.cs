@@ -22,8 +22,8 @@ public sealed class BorradoresLocalSqliteServicio : IBorradoresLocalServicio
 
     public async Task<ResultadoOperacion<int>> GuardarAsync(int? id, int? clienteId, bool paraLlevar, IReadOnlyList<LineaCobroLocal> lineas, SesionUsuarioDto sesion)
     {
-        if (lineas == null || lineas.Count == 0 || lineas.Any(l => l.Cantidad <= 0 || l.ProductoId <= 0 || l.PrecioMostrado <= 0) || lineas.Select(l => l.ProductoId).Distinct().Count() != lineas.Count || (paraLlevar && !clienteId.HasValue))
-            return Fallo<int>("Agregue productos y registre el cliente si es para llevar.");
+        if (lineas == null || lineas.Count == 0 || lineas.Any(l => l.Cantidad <= 0 || l.ProductoId <= 0 || l.PrecioMostrado <= 0) || lineas.Select(l => l.ProductoId).Distinct().Count() != lineas.Count)
+            return Fallo<int>("Agregue productos válidos al pedido.");
         try
         {
             await using var ctx = ConexionSqlite.CrearContexto(_ruta);

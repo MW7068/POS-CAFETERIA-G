@@ -19,7 +19,9 @@ public sealed class HistorialGerenciaSqliteServicio : IHistorialGerenciaServicio
     private static DateTime Peru(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).AddHours(-5);
     private static string Metodo(MetodoPago m) => m switch
     {
-        MetodoPago.YapePlin => "Yape / Plin", MetodoPago.SinCobroAutorizado => "Sin cobro autorizado", _ => m.ToString()
+        MetodoPago.YapePlin => "Yape / Plin",
+        MetodoPago.SinCobroAutorizado => "Sin cobro autorizado",
+        _ => m.ToString()
     };
     private static ResultadoOperacion<HistorialGerenciaDto> Fallo(string codigo, string mensaje) =>
         ResultadoOperacion<HistorialGerenciaDto>.Fallo(codigo, mensaje);
