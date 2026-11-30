@@ -7,7 +7,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,7 +27,28 @@ namespace CafeDeMamaOliPOS
 
         private List<Product> _allProducts = new List<Product>();
 
-        private string _currentCategory = "Cafés";
+        private string _currentCategory = string.Empty;
+        private readonly ISesionLocalServicio _servicioAutenticacion;
+        private readonly IGestionCatalogoServicio _servicioCatalogo;
+        private readonly IConsultaClienteServicio _servicioCliente;
+        private readonly IAperturaCajaServicio _servicioCaja;
+        private readonly ICobroLocalServicio _servicioCobro;
+        private readonly IHistorialGerenciaServicio _servicioGerencia;
+        private readonly IBorradoresLocalServicio _servicioBorradores;
+        private readonly IAnulacionLocalServicio _servicioAnulacion;
+        private readonly IUsuariosLocalServicio _servicioUsuarios;
+        private readonly IRespaldoLocalServicio _servicioRespaldo;
+        private List<CompletedSaleRecord> _ventasGerencia = new();
+        private List<ShiftCloseRecord> _cierresGerencia = new();
+        private bool _consultandoGerencia;
+        private static DateTime HoyPeru => DateTime.UtcNow.AddHours(-5).Date;
+        private bool _procesandoCobro;
+        private bool _cobroIncierto;
+        private bool _operacionCliente;
+        private SesionUsuarioDto? _sesion;
+        private bool _operacionCatalogo;
+        private bool _procesandoLogin;
+        private bool EsAdministrador => _sesion?.Rol == "Administrador";
 
         private ObservableCollection<SaleSession> _saleSessions =
             new ObservableCollection<SaleSession>();
@@ -42,34 +62,10 @@ namespace CafeDeMamaOliPOS
         // SERIES Y CORRELATIVOS
         // =====================================================
 
-        private string _serieBoleta = "B001";
-        private int _correlativoBoleta = 1;
-
-        private string _serieFactura = "F001";
-        private int _correlativoFactura = 1;
-
-        private const string _serieInterna = "VI01";
-        private int _correlativoInterno = 1;
-
         private const string InternalType = "Venta Interna";
 
         private string _lastGeneratedSerieCorrelativo =
             "Comprobante";
-
-        // =====================================================
-        // REGISTROS DE GERENCIA
-        // =====================================================
-
-        private ObservableCollection<CompletedSaleRecord> _completedSales =
-            new ObservableCollection<CompletedSaleRecord>();
-
-        private ObservableCollection<CashMovementRecord> _currentShiftCashMovements =
-            new ObservableCollection<CashMovementRecord>();
-
-        private ObservableCollection<ShiftCloseRecord> _shiftCloseHistory =
-            new ObservableCollection<ShiftCloseRecord>();
-
-        private int _shiftCounter = 1;
 
         // =====================================================
         // FILTROS DE REPORTES
@@ -82,44 +78,28 @@ namespace CafeDeMamaOliPOS
             new Dictionary<DataGrid, string>();
 
         // =====================================================
-        // ALMACENAMIENTO PERSISTENTE LOCAL
-        // =====================================================
-
-        private readonly bool _demoMode =
-            Environment.GetEnvironmentVariable("MAMAOLI_DEMO") == "1";
-
-        private FileStream? _stateLock;
-        private bool _stateReady = false;
-
-        private string StatePath => Path.Combine(
-            Environment.GetFolderPath(
-                Environment.SpecialFolder.LocalApplicationData),
-            "CafeMamaOli",
-            _demoMode ? "demo-202611" : "registro-local",
-            "ventas.json");
-
-        private static readonly JsonSerializerOptions StateOptions =
-            new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                IgnoreReadOnlyProperties = true
-            };
-
-        // =====================================================
         // CONSTRUCTOR PRINCIPAL
         // =====================================================
 
-        public MainWindow()
+        public MainWindow(ISesionLocalServicio autenticacion, IGestionCatalogoServicio catalogo, IConsultaClienteServicio clientes, IAperturaCajaServicio caja, ICobroLocalServicio cobro, IHistorialGerenciaServicio gerencia, IBorradoresLocalServicio borradores, IAnulacionLocalServicio anulacion, IUsuariosLocalServicio usuarios, IRespaldoLocalServicio respaldo)
         {
+            _servicioAutenticacion = autenticacion ?? throw new ArgumentNullException(nameof(autenticacion));
+            _servicioCatalogo = catalogo ?? throw new ArgumentNullException(nameof(catalogo));
+            _servicioCliente = clientes ?? throw new ArgumentNullException(nameof(clientes));
+            _servicioCaja = caja ?? throw new ArgumentNullException(nameof(caja));
+            _servicioCobro = cobro ?? throw new ArgumentNullException(nameof(cobro));
+            _servicioGerencia = gerencia ?? throw new ArgumentNullException(nameof(gerencia));
+            _servicioBorradores = borradores ?? throw new ArgumentNullException(nameof(borradores));
+            _servicioAnulacion = anulacion ?? throw new ArgumentNullException(nameof(anulacion));
+            _servicioUsuarios = usuarios ?? throw new ArgumentNullException(nameof(usuarios));
+            _servicioRespaldo = respaldo ?? throw new ArgumentNullException(nameof(respaldo));
             InitializeComponent();
+            Closing += (_, args) => { if (_procesandoCobro || _operacionCliente || !IsEnabled) args.Cancel = true; else if (_sesion != null && _saleSessions.Any(x => x.Items.Count > 0) && MessageBox.Show("Solo se recuperarán los pedidos guardados. ¿Salir?", "Pedidos", MessageBoxButton.YesNo) != MessageBoxResult.Yes) args.Cancel = true; };
 
-            LoadSalesState();
+            // Los servicios SQLite son la única fuente de persistencia comercial.
             InitializeFirstSession();
             FilterProducts();
             HighlightSelectedCategoryButton();
-
-            CashMovementsListBox.ItemsSource =
-                _currentShiftCashMovements;
 
             TxtLoginUser.Focus();
         }
@@ -223,45 +203,67 @@ namespace CafeDeMamaOliPOS
             AttemptLogin();
         }
 
-        private void AttemptLogin()
+        private async void AttemptLogin()
         {
-            string user = TxtLoginUser.Text.Trim().ToLower();
-            string pass = PwdLoginPassword.Password.Trim();
-
-            if ((user == "admin" || user == "cajero") &&
-                (pass == "1234" ||
-                 pass.Equals("oli123",
-                     StringComparison.OrdinalIgnoreCase)))
+            if (_procesandoLogin || _operacionCatalogo) return;
+            _procesandoLogin = true;
+            try
             {
-                string displayUser =
-                    char.ToUpper(user[0]) + user.Substring(1);
-
-                TxtLoggedUserName.Text = displayUser;
-
-                TxtLoggedUserInitials.Text =
-                    displayUser.Substring(0, 2).ToUpper();
-
-                VirtualKeypadPanel.Visibility =
-                    Visibility.Collapsed;
-
-                LoginScreenOverlay.Visibility =
-                    Visibility.Collapsed;
+                var resultado = await _servicioAutenticacion.IniciarSesionAsync(
+                    new CredencialesIngreso(TxtLoginUser.Text.Trim(), PwdLoginPassword.Password));
+                if (!resultado.Exitoso || resultado.Valor == null)
+                {
+                    TxtLoginError.Text = resultado.Error?.Mensaje ?? "No se pudo autenticar.";
+                    BorderLoginError.Visibility = Visibility.Visible;
+                    return;
+                }
+                _sesion = resultado.Valor;
+                if (!await LoadCatalogAsync())
+                {
+                    _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
+                    _sesion = null;
+                    return;
+                }
+                if (!await RecuperarBorradoresAsync())
+                {
+                    _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
+                    _sesion = null;
+                    return;
+                }
+                string nombre = _sesion.NombreUsuario;
+                TxtLoggedUserName.Text = nombre;
+                TxtLoggedUserInitials.Text = nombre.Substring(0, Math.Min(2, nombre.Length)).ToUpperInvariant();
+                BorderLoginError.Visibility = Visibility.Collapsed;
+                VirtualKeypadPanel.Visibility = Visibility.Collapsed;
+                LoginScreenOverlay.Visibility = Visibility.Collapsed;
             }
-            else
+            catch (Exception ex)
             {
-                TxtLoginError.Text =
-                    "Usuario o contraseña incorrectos.";
-
-                BorderLoginError.Visibility =
-                    Visibility.Visible;
-
+                if (_sesion != null) _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
+                _sesion = null;
+                TxtLoginError.Text = "No se pudo iniciar sesión.";
+                BorderLoginError.Visibility = Visibility.Visible;
+                MessageBox.Show(ex.Message, "Inicio de sesión", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
                 PwdLoginPassword.Password = string.Empty;
+                _procesandoLogin = false;
             }
         }
 
         private void BtnLogout_Click(
             object sender, RoutedEventArgs e)
         {
+            if (_operacionCatalogo || _procesandoLogin || _operacionCliente) return;
+            if (_saleSessions.Any(x => x.Items.Count > 0) && MessageBox.Show("Los cambios que no haya guardado en pedidos se perderán. ¿Cerrar sesión?", "Pedidos", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (_sesion != null) _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
+            _sesion = null;
+            _allProducts.Clear();
+            _saleSessions.Clear();
+            InitializeFirstSession();
+            FilterProducts();
+            ModalAddProductOverlay.Visibility = Visibility.Collapsed;
             TxtLoginUser.Text = string.Empty;
             PwdLoginPassword.Password = string.Empty;
 
@@ -276,101 +278,77 @@ namespace CafeDeMamaOliPOS
         // CATÁLOGO DE PRODUCTOS
         // =====================================================
 
-        private void LoadCatalog()
+        private async Task<bool> LoadCatalogAsync()
         {
-            _allProducts = new List<Product>
+            if (_sesion == null) return false;
+            try
             {
-                new Product
+                var productos = await _servicioCatalogo.ConsultarCatalogoAsync(
+                    new FiltroCatalogoRequest(null, null, SoloActivos: !EsAdministrador));
+                var categorias = await _servicioCatalogo.ListarCategoriasAsync();
+                if (!productos.Exitoso || productos.Valor == null ||
+                    !categorias.Exitoso || categorias.Valor == null)
                 {
-                    Id = 1,
-                    Name = "Café Pasado de Mamá Oli",
-                    Price = 8.50m,
-                    Category = "Cafés",
-                    Icon = "☕",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 2,
-                    Name = "Moca / Chocolate Caliente",
-                    Price = 11.00m,
-                    Category = "Cafés",
-                    Icon = "🍫",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 3,
-                    Name = "Latte Caramelo",
-                    Price = 10.50m,
-                    Category = "Cafés",
-                    Icon = "🥤",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 4,
-                    Name = "Espresso Doble",
-                    Price = 7.00m,
-                    Category = "Cafés",
-                    Icon = "☕",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 5,
-                    Name = "Capuchino Vainilla",
-                    Price = 9.50m,
-                    Category = "Cafés",
-                    Icon = "🥛",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 6,
-                    Name = "Jugo de Naranja Natural",
-                    Price = 8.00m,
-                    Category = "Bebidas",
-                    Icon = "🍊",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 7,
-                    Name = "Limonada Frozen",
-                    Price = 9.00m,
-                    Category = "Bebidas",
-                    Icon = "🍋",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 8,
-                    Name = "Costillas a la Parrilla",
-                    Price = 28.00m,
-                    Category = "Parrillas",
-                    Icon = "🍖",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 9,
-                    Name = "Salchipapa Clásica",
-                    Price = 14.00m,
-                    Category = "Piqueos",
-                    Icon = "🍟",
-                    IsActive = true
-                },
-                new Product
-                {
-                    Id = 10,
-                    Name = "Cheesecake de Fresa",
-                    Price = 12.50m,
-                    Category = "Postres",
-                    Icon = "🍰",
-                    IsActive = true
+                    MessageBox.Show(productos.Error?.Mensaje ?? categorias.Error?.Mensaje ?? "No se pudo cargar el catálogo.");
+                    _allProducts.Clear();
+                    FilterProducts();
+                    return false;
                 }
-            };
+                _allProducts = productos.Valor.Select(p => new Product
+                {
+                    Id = p.Id, Name = p.Nombre, Price = p.PrecioFinal,
+                    Category = p.CategoriaNombre, Icon = p.Icono ?? IconoCategoria(p.CategoriaNombre),
+                    Stock = p.Stock,
+                    IsActive = p.Activo
+                }).ToList();
+                ActualizarCategorias(categorias.Valor);
+                HighlightSelectedCategoryButton();
+                FilterProducts();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _allProducts.Clear();
+                FilterProducts();
+                MessageBox.Show("Error al consultar el catálogo: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static string IconoCategoria(string nombre) => nombre switch
+        {
+            "Cafés" => "☕", "Bebidas" => "🥤", "Parrillas" => "🍖",
+            "Piqueos" => "🍟", "Postres" => "🍰", _ => "🍽"
+        };
+
+        private void ActualizarCategorias(IReadOnlyList<CategoriaCatalogoDto> categorias)
+        {
+            // Se conserva el estilo de tarjetas y se cargan los nombres reales.
+            PanelCategoriasCatalogo.Children.Clear();
+            var nombres = categorias.Select(c => c.Nombre).Concat(_allProducts.Select(p => p.Category))
+                .Distinct(StringComparer.Ordinal).OrderBy(n => n).ToList();
+            nombres.Insert(0, string.Empty);
+            PanelCategoriasCatalogo.Columns = Math.Min(5, nombres.Count);
+            foreach (string nombre in nombres)
+            {
+                var contenido = new StackPanel();
+                contenido.Children.Add(new TextBlock { Text = nombre.Length == 0 ? "🍽" : IconoCategoria(nombre),
+                    FontSize = 24, HorizontalAlignment = HorizontalAlignment.Center });
+                contenido.Children.Add(new TextBlock { Text = nombre.Length == 0 ? "Todos" : nombre,
+                    FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 0) });
+                var boton = new Button { Tag = nombre, Content = contenido,
+                    Margin = new Thickness(4, 0, 4, 0), Style = (Style)FindResource("CategoryCardButtonStyle") };
+                boton.Click += Category_Click;
+                PanelCategoriasCatalogo.Children.Add(boton);
+            }
+            if (!nombres.Contains(_currentCategory)) _currentCategory = string.Empty;
+            CmbNewProdCategory.Items.Clear();
+            CmbNewProdCategory.Items.Add(new ComboBoxItem { Content = "Sin categoría" });
+            foreach (var cat in categorias)
+                CmbNewProdCategory.Items.Add(new ComboBoxItem { Content = cat.Nombre, Tag = cat.Id });
+            CmbNewProdCategory.SelectedIndex = 0;
+            CmbNewProdIcon.IsEnabled = false;
+            CmbNewProdIcon.ToolTip = "El modelo actual no guarda iconos personalizados; se usa el icono de la categoría.";
         }
 
         private Customer CreateDefaultCustomer()
@@ -441,7 +419,7 @@ namespace CafeDeMamaOliPOS
             var cust = _activeSession.Customer;
 
             TxtActiveSessionBadge.Text =
-                $"{_activeSession.SessionTitle} • {cust.FullName}";
+                $"{_activeSession.SessionTitle} • {cust.FullName}" + (_activeSession.BorradorId is int id ? $" [Pedido #{id}]" : "");
 
             if (_activeSession.IsTakeaway)
             {
@@ -479,23 +457,7 @@ namespace CafeDeMamaOliPOS
                     Visibility.Collapsed;
             }
 
-            if (_activeSession.ComprobanteType == "Factura")
-            {
-                TxtCheckoutDocType.Text =
-                    $"Comprobante: Factura ({_serieFactura}) " +
-                    $"• RUC: {_activeSession.FacturaRuc}";
-            }
-            else if (_activeSession.ComprobanteType == InternalType)
-            {
-                TxtCheckoutDocType.Text =
-                    $"Venta Interna (Serie: {_serieInterna})";
-            }
-            else
-            {
-                TxtCheckoutDocType.Text =
-                    $"Comprobante: Boleta de Venta " +
-                    $"(Serie: {_serieBoleta})";
-            }
+            TxtCheckoutDocType.Text = "Comprobante interno (INT-001) - sin validez tributaria";
 
             var template = BtnCliente?.Template;
 
@@ -516,17 +478,11 @@ namespace CafeDeMamaOliPOS
             if (TxtCategoryBanner != null)
             {
                 TxtCategoryBanner.Text =
-                    $"✨ Carta: {_currentCategory}";
+                    $"✨ Carta: {(string.IsNullOrEmpty(_currentCategory) ? "Todos" : _currentCategory)}";
             }
 
-            var categoryButtons = new[]
-            {
-                BtnCatCafes,
-                BtnCatBebidas,
-                BtnCatParrillas,
-                BtnCatPiqueos,
-                BtnCatPostres
-            };
+            if (PanelCategoriasCatalogo == null) return;
+            var categoryButtons = PanelCategoriasCatalogo.Children.OfType<Button>();
 
             foreach (var btn in categoryButtons)
             {
@@ -565,7 +521,7 @@ namespace CafeDeMamaOliPOS
 
             var filtered = _allProducts.Where(p =>
                 (string.IsNullOrEmpty(search) &&
-                 p.Category == _currentCategory) ||
+                 (string.IsNullOrEmpty(_currentCategory) || p.Category == _currentCategory)) ||
                 (!string.IsNullOrEmpty(search) &&
                  p.Name.ToLower().Contains(search)))
                 .ToList();
@@ -634,6 +590,12 @@ namespace CafeDeMamaOliPOS
                 var existing = _activeSession.Items
                     .FirstOrDefault(i => i.ProductId == product.Id);
 
+                if ((existing?.Quantity ?? 0) >= product.Stock)
+                {
+                    MessageBox.Show("No hay existencias suficientes para este producto.");
+                    return;
+                }
+
                 if (existing != null)
                 {
                     existing.Quantity++;
@@ -660,9 +622,32 @@ namespace CafeDeMamaOliPOS
         // GESTIÓN DE PRODUCTOS
         // =====================================================
 
+        private async void BtnOpenInventory_Click(object sender, RoutedEventArgs e)
+        {
+            if (!EsAdministrador || _sesion == null || _operacionCatalogo || _procesandoLogin) return;
+            if (_servicioCatalogo is not IInventarioServicio inventario)
+            {
+                MessageBox.Show("Servicio de inventario no disponible.");
+                return;
+            }
+            _operacionCatalogo = true;
+            try
+            {
+                new InventoryWindow(_servicioCatalogo, inventario, _sesion) { Owner = this }.ShowDialog();
+                await LoadCatalogAsync();
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Inventario"); }
+            finally { _operacionCatalogo = false; }
+        }
+
         private void BtnOpenAddProductModal_Click(
             object sender, RoutedEventArgs e)
         {
+            if (!EsAdministrador || _operacionCatalogo)
+            {
+                MessageBox.Show("Se requiere una sesión de administrador para gestionar productos.");
+                return;
+            }
             TxtNewProdName.Text = string.Empty;
             TxtNewProdPrice.Text = string.Empty;
 
@@ -684,105 +669,75 @@ namespace CafeDeMamaOliPOS
                 Visibility.Collapsed;
         }
 
-        private void BtnSaveNewProduct_Click(
-            object sender, RoutedEventArgs e)
+        private async void BtnSaveNewProduct_Click(object sender, RoutedEventArgs e)
         {
-            string nombre = TxtNewProdName.Text.Trim();
-
-            if (string.IsNullOrWhiteSpace(nombre))
+            if (_operacionCatalogo || _sesion == null || !EsAdministrador) return;
+            if (!decimal.TryParse(TxtNewProdPrice.Text.Replace(",", "."), NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out decimal precio))
             {
-                MessageBox.Show(
-                    "Ingrese el nombre del producto.",
-                    "Validación de Producto",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtNewProdName.Focus();
+                MessageBox.Show("Ingrese un precio válido.");
                 return;
             }
-
-            if (!decimal.TryParse(
-                TxtNewProdPrice.Text.Replace(",", "."),
-                NumberStyles.Any,
-                CultureInfo.InvariantCulture,
-                out decimal precio) || precio <= 0)
+            int? categoriaId = (CmbNewProdCategory.SelectedItem as ComboBoxItem)?.Tag is int id ? id : null;
+            _operacionCatalogo = true;
+            try
             {
-                MessageBox.Show(
-                    "Ingrese un precio válido mayor a S/ 0.00.",
-                    "Validación de Producto",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtNewProdPrice.Focus();
-                return;
-            }
-
-            string categoria =
-                (CmbNewProdCategory.SelectedItem as ComboBoxItem)
-                ?.Content?.ToString() ?? "Cafés";
-
-            string icono =
-                (CmbNewProdIcon.SelectedItem as ComboBoxItem)
-                ?.Tag?.ToString() ?? "☕";
-
-            bool isActive = RbProdActivo.IsChecked == true;
-
-            int nextId = _allProducts.Count > 0
-                ? _allProducts.Max(p => p.Id) + 1
-                : 1;
-
-            _allProducts.Add(new Product
-            {
-                Id = nextId,
-                Name = nombre,
-                Price = precio,
-                Category = categoria,
-                Icon = icono,
-                IsActive = isActive
-            });
-
-            _currentCategory = categoria;
-
-            HighlightSelectedCategoryButton();
-            FilterProducts();
-
-            ModalAddProductOverlay.Visibility =
-                Visibility.Collapsed;
-        }
-
-        private void BtnToggleProductStatus_Click(
-            object sender, RoutedEventArgs e)
-        {
-            e.Handled = true;
-
-            if (sender is Button btn &&
-                btn.Tag is Product prod)
-            {
-                prod.IsActive = !prod.IsActive;
-                FilterProducts();
-            }
-        }
-
-        private void BtnDeleteCatalogProduct_Click(
-            object sender, RoutedEventArgs e)
-        {
-            e.Handled = true;
-
-            if (sender is Button btn &&
-                btn.Tag is Product prodToDelete)
-            {
-                var confirm = MessageBox.Show(
-                    $"¿Deseas eliminar '{prodToDelete.Name}' del catálogo?",
-                    "Eliminar Producto",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (confirm == MessageBoxResult.Yes)
+                var resultado = await _servicioCatalogo.GuardarProductoAsync(new GuardarProductoCatalogoRequest(
+                    null, TxtNewProdName.Text.Trim(), precio, categoriaId, RbProdActivo.IsChecked == true,
+                    _sesion.UsuarioId, _sesion.SesionId));
+                if (!resultado.Exitoso)
                 {
-                    _allProducts.Remove(prodToDelete);
-                    FilterProducts();
+                    MessageBox.Show(resultado.Error?.Mensaje ?? "No se pudo registrar el producto.");
+                    return;
                 }
+                ModalAddProductOverlay.Visibility = Visibility.Collapsed;
+                _currentCategory = string.Empty;
+                if (!await LoadCatalogAsync())
+                    MessageBox.Show("El producto se guardó. Vuelva a iniciar sesión para actualizar el catálogo.");
             }
+            catch (Exception ex) { MessageBox.Show("No se pudo completar la operación: " + ex.Message); }
+            finally { _operacionCatalogo = false; }
+        }
+
+        private async void BtnToggleProductStatus_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (sender is Button btn && btn.Tag is Product producto)
+                await CambiarEstadoCatalogoAsync(producto, !producto.IsActive);
+        }
+
+        private async void BtnDeleteCatalogProduct_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (!EsAdministrador || _operacionCatalogo) return;
+            if (sender is Button btn && btn.Tag is Product producto && producto.IsActive &&
+                MessageBox.Show($"¿Desactivar '{producto.Name}'? Se conservará su historial.",
+                    "Desactivar producto", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                await CambiarEstadoCatalogoAsync(producto, false);
+        }
+
+        private async Task CambiarEstadoCatalogoAsync(Product producto, bool activo)
+        {
+            if (_operacionCatalogo || _sesion == null || !EsAdministrador)
+            {
+                MessageBox.Show("Se requiere una sesión de administrador para gestionar productos.");
+                return;
+            }
+            _operacionCatalogo = true;
+            try
+            {
+                var resultado = await _servicioCatalogo.CambiarEstadoProductoAsync(
+                    new EstadoProductoCatalogoRequest(producto.Id, activo, _sesion.UsuarioId, _sesion.SesionId));
+                if (!resultado.Exitoso)
+                {
+                    MessageBox.Show(resultado.Error?.Mensaje ?? "No se pudo modificar el estado.");
+                    return;
+                }
+                if (!await LoadCatalogAsync())
+                    MessageBox.Show("El estado se guardó. Vuelva a iniciar sesión para actualizar el catálogo.");
+            }
+            catch (Exception ex) { MessageBox.Show("No se pudo completar la operación: " + ex.Message); }
+            finally { _operacionCatalogo = false; }
         }
 
         // =====================================================
@@ -795,6 +750,12 @@ namespace CafeDeMamaOliPOS
             if (sender is Button btn &&
                 btn.Tag is CartItem item)
             {
+                var producto = _allProducts.FirstOrDefault(p => p.Id == item.ProductId);
+                if (producto == null || !producto.IsActive || item.Quantity >= producto.Stock)
+                {
+                    MessageBox.Show("No hay existencias suficientes para este producto.");
+                    return;
+                }
                 item.Quantity++;
 
                 RecalculateTotals();
@@ -979,13 +940,8 @@ namespace CafeDeMamaOliPOS
                 ? string.Empty
                 : _activeSession.Customer.Phone;
 
-            TxtClienteDireccion.Text =
-                _activeSession.Customer.Address == "Mostrador"
-                ? string.Empty
-                : _activeSession.Customer.Address;
-
-            TxtClienteCorreo.Text =
-                _activeSession.Customer.Email;
+            TxtClienteDireccion.Text = string.Empty;
+            TxtClienteCorreo.Text = string.Empty;
 
             SessionsListBox.Items.Refresh();
 
@@ -1103,8 +1059,6 @@ namespace CafeDeMamaOliPOS
             string nombre = TxtClienteNombre.Text.Trim();
             string dni = TxtClienteDni.Text.Trim();
             string telefono = TxtClienteTelefono.Text.Trim();
-            string direccion = TxtClienteDireccion.Text.Trim();
-            string correo = TxtClienteCorreo.Text.Trim();
 
             if (string.IsNullOrWhiteSpace(nombre) ||
                 nombre.Length < 3)
@@ -1125,33 +1079,11 @@ namespace CafeDeMamaOliPOS
                 return false;
             }
 
-            if (!Regex.IsMatch(telefono, @"^\d{6,15}$"))
+            if (telefono.Length > 0 && !Regex.IsMatch(telefono, @"^[0-9]{6,15}$"))
             {
                 ShowValidationError(
                     "Ingrese un número telefónico válido.",
                     TxtClienteTelefono);
-
-                return false;
-            }
-
-            if (string.IsNullOrWhiteSpace(direccion) ||
-                direccion.Length < 4)
-            {
-                ShowValidationError(
-                    "Ingrese una dirección válida.",
-                    TxtClienteDireccion);
-
-                return false;
-            }
-
-            if (!string.IsNullOrEmpty(correo) &&
-                !Regex.IsMatch(
-                    correo,
-                    @"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$"))
-            {
-                ShowValidationError(
-                    "Ingrese un correo electrónico válido.",
-                    TxtClienteCorreo);
 
                 return false;
             }
@@ -1161,52 +1093,85 @@ namespace CafeDeMamaOliPOS
                 FullName = nombre,
                 Dni = dni,
                 Phone = telefono,
-                Address = direccion,
-                Email = correo
+                Address = "Mostrador",
+                Email = string.Empty
             };
 
             return true;
         }
 
-        private void BtnGuardarClienteActual_Click(
-            object sender, RoutedEventArgs e)
+        private async void BtnBuscarCliente_Click(object sender, RoutedEventArgs e)
         {
-            if (ValidateCustomerFields(
-                out Customer updatedCustomer))
+            if (_sesion is null || _operacionCliente) return;
+            string dni = TxtClienteDni.Text.Trim();
+            if (!Regex.IsMatch(dni, @"^[0-9]{8}$"))
+            { ShowValidationError("Ingresa un DNI de 8 dígitos.", TxtClienteDni); return; }
+            _operacionCliente = true;
+            ModalClienteOverlay.IsEnabled = false;
+            try
             {
-                _activeSession.Customer = updatedCustomer;
+                var resultado = await _servicioCliente.BuscarDniAsync(dni);
+                if (!resultado.Exitoso || resultado.Valor is null)
+                {
+                    if (resultado.Error?.Codigo == CodigosErrorPos.NoEncontrado)
+                    { TxtClienteNombre.Clear(); TxtClienteTelefono.Clear(); }
+                    MessageBox.Show(resultado.Error?.Mensaje ?? "Cliente no encontrado.");
+                    return;
+                }
+                TxtClienteNombre.Text = resultado.Valor.Nombre;
+                TxtClienteTelefono.Text = resultado.Valor.Telefono ?? string.Empty;
+            }
+            catch (Exception ex) { MessageBox.Show("No se pudo consultar el cliente: " + ex.Message); }
+            finally { ModalClienteOverlay.IsEnabled = true; _operacionCliente = false; }
+        }
 
+        private async Task<Customer?> GuardarClienteSqliteAsync(Customer customer)
+        {
+            var anterior = await _servicioCliente.BuscarDniAsync(customer.Dni);
+            int? id = null;
+            if (anterior.Exitoso && anterior.Valor is ClienteDto existente)
+            {
+                id = existente.Id;
+                if (existente.Nombre != customer.FullName || (existente.Telefono ?? "") != customer.Phone)
+                    if (MessageBox.Show("El DNI ya existe. ¿Actualizar sus datos?", "Cliente", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return null;
+            }
+            else if (anterior.Error?.Codigo != CodigosErrorPos.NoEncontrado)
+            { MessageBox.Show(anterior.Error?.Mensaje ?? "No se pudo consultar el cliente."); return null; }
+            var resultado = await _servicioCliente.GestionarClienteAsync(new GestionarClienteRequest(id, "Dni", customer.Dni, customer.FullName, customer.Phone, null, null));
+            if (!resultado.Exitoso || resultado.Valor is null)
+            { MessageBox.Show(resultado.Error?.Mensaje ?? "No se pudo guardar el cliente."); return null; }
+            customer.ClienteId = resultado.Valor.Id;
+            customer.FullName = resultado.Valor.Nombre;
+            customer.Phone = resultado.Valor.Telefono ?? "-";
+            return customer;
+        }
+
+        private async Task GuardarClienteModalAsync(bool nuevaVenta)
+        {
+            if (_sesion is null || _operacionCliente || !ValidateCustomerFields(out Customer customer)) return;
+            _operacionCliente = true;
+            ModalClienteOverlay.IsEnabled = false;
+            try
+            {
+                var guardado = await GuardarClienteSqliteAsync(customer);
+                if (guardado is null) return;
+                if (nuevaVenta)
+                {
+                    var nueva = new SaleSession { SessionId = _sessionCounter++, IgvPercent = _activeSession.IgvPercent, Customer = guardado };
+                    _saleSessions.Add(nueva);
+                    SwitchToSession(nueva);
+                }
+                else _activeSession.Customer = guardado;
                 UpdateSessionHeaderUI();
                 SessionsListBox.Items.Refresh();
-
-                ModalClienteOverlay.Visibility =
-                    Visibility.Collapsed;
+                ModalClienteOverlay.Visibility = Visibility.Collapsed;
             }
+            catch (Exception ex) { MessageBox.Show("No se pudo completar el registro: " + ex.Message); }
+            finally { ModalClienteOverlay.IsEnabled = true; _operacionCliente = false; }
         }
 
-        private void BtnNuevaMultiventa_Click(
-            object sender, RoutedEventArgs e)
-        {
-            if (ValidateCustomerFields(
-                out Customer newCustomer))
-            {
-                var newSession = new SaleSession
-                {
-                    SessionId = _sessionCounter++,
-                    IgvPercent = _activeSession.IgvPercent,
-                    IsTakeaway = false,
-                    Customer = newCustomer
-                };
-
-                _saleSessions.Add(newSession);
-
-                SwitchToSession(newSession);
-                SessionsListBox.Items.Refresh();
-
-                ModalClienteOverlay.Visibility =
-                    Visibility.Collapsed;
-            }
-        }
+        private async void BtnGuardarClienteActual_Click(object sender, RoutedEventArgs e) => await GuardarClienteModalAsync(false);
+        private async void BtnNuevaMultiventa_Click(object sender, RoutedEventArgs e) => await GuardarClienteModalAsync(true);
 
         private void SessionsListBox_SelectionChanged(
             object sender, SelectionChangedEventArgs e)
@@ -1344,14 +1309,8 @@ namespace CafeDeMamaOliPOS
                 return false;
             }
 
-            if (string.IsNullOrWhiteSpace(direccion))
-            {
-                MessageBox.Show(
-                    "Ingrese la dirección de entrega.");
-
-                TxtTakeawayDireccion.Focus();
-                return false;
-            }
+            direccion = "Recojo en local";
+            correo = string.Empty;
 
             if (!string.IsNullOrEmpty(correo) &&
                 !Regex.IsMatch(
@@ -1398,7 +1357,7 @@ namespace CafeDeMamaOliPOS
             return true;
         }
 
-        private void BtnConvertCurrentToTakeaway_Click(
+        private async void BtnConvertCurrentToTakeaway_Click(
             object sender, RoutedEventArgs e)
         {
             if (ValidateTakeawayForm(
@@ -1408,6 +1367,11 @@ namespace CafeDeMamaOliPOS
                 out string razon,
                 out string dirFiscal))
             {
+                if (_sesion is null || _operacionCliente) return;
+                _operacionCliente = true; ModalTakeawayOverlay.IsEnabled = false;
+                try { var guardado = await GuardarClienteSqliteAsync(cust); if (guardado is null) return; cust = guardado; }
+                catch (Exception ex) { MessageBox.Show("No se pudo registrar cliente: " + ex.Message); return; }
+                finally { _operacionCliente = false; ModalTakeawayOverlay.IsEnabled = true; }
                 _activeSession.IsTakeaway = true;
                 _activeSession.Customer = cust;
                 _activeSession.ComprobanteType = docType;
@@ -1425,7 +1389,7 @@ namespace CafeDeMamaOliPOS
             }
         }
 
-        private void BtnCreateNewTakeawaySession_Click(
+        private async void BtnCreateNewTakeawaySession_Click(
             object sender, RoutedEventArgs e)
         {
             if (ValidateTakeawayForm(
@@ -1435,6 +1399,11 @@ namespace CafeDeMamaOliPOS
                 out string razon,
                 out string dirFiscal))
             {
+                if (_sesion is null || _operacionCliente) return;
+                _operacionCliente = true; ModalTakeawayOverlay.IsEnabled = false;
+                try { var guardado = await GuardarClienteSqliteAsync(cust); if (guardado is null) return; cust = guardado; }
+                catch (Exception ex) { MessageBox.Show("No se pudo registrar cliente: " + ex.Message); return; }
+                finally { _operacionCliente = false; ModalTakeawayOverlay.IsEnabled = true; }
                 var takeawaySession = new SaleSession
                 {
                     SessionId = _sessionCounter++,
@@ -1480,98 +1449,30 @@ namespace CafeDeMamaOliPOS
 
         private void UpdateCheckoutSeriePreview()
         {
-            if (TxtCheckoutSeriePreview == null)
-                return;
-
-            if (RbVentaInterna?.IsChecked == true)
-            {
-                TxtCheckoutSeriePreview.Text =
-                    $"Numeración Interna: " +
-                    $"{_serieInterna}-{_correlativoInterno:D6}";
-            }
-            else if (RbFactura?.IsChecked == true)
-            {
-                TxtCheckoutSeriePreview.Text =
-                    $"Serie Asignada: " +
-                    $"{_serieFactura}-{_correlativoFactura:D6}";
-            }
-            else
-            {
-                TxtCheckoutSeriePreview.Text =
-                    $"Serie Asignada: " +
-                    $"{_serieBoleta}-{_correlativoBoleta:D6}";
-            }
+            if (TxtCheckoutSeriePreview != null)
+                TxtCheckoutSeriePreview.Text = "INT-001: número asignado en SQLite al confirmar";
         }
 
-        private void BtnOpenCheckoutModal_Click(
-            object sender, RoutedEventArgs e)
+        private void BtnOpenCheckoutModal_Click(object sender, RoutedEventArgs e)
         {
-            if (!_stateReady)
-            {
-                MessageBox.Show(
-                    "El historial de ventas no está disponible.");
-
-                return;
-            }
-
-            if (_activeSession.Items.Count == 0)
-            {
-                MessageBox.Show(
-                    "Agregue al menos un producto antes de cobrar.",
-                    "Detalle Vacío",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                return;
-            }
-
-            // Actualizar los importes antes de abrir el cobro.
-
+            if (_cobroIncierto) { MessageBox.Show("Hay un cobro sin verificar. Consulte SQLite antes de continuar."); return; }
+            if (_sesion == null || _operacionCatalogo || _operacionCliente || _procesandoCobro) return;
+            if (_activeSession.Items.Count == 0) { MessageBox.Show("Agregue productos antes de cobrar."); return; }
+            if (_activeSession.DiscountPercent != 0 || _activeSession.IgvPercent != 18m)
+            { MessageBox.Show("Esta fase solo permite cobros sin descuento con IGV informativo de 18%."); return; }
+            if (!_activeSession.Customer.ClienteId.HasValue && (_activeSession.IsTakeaway || _activeSession.Customer.Dni != "00000000"))
+            { MessageBox.Show("Registre el cliente desde CLIENTE antes de cobrar."); return; }
             RecalculateTotals();
-
-            RbVentaInterna.IsChecked = false;
-
-            RbBoleta.IsChecked =
-                _activeSession.ComprobanteType != "Factura";
-
-            RbFactura.IsChecked =
-                _activeSession.ComprobanteType == "Factura";
-
-            TxtBoletaNombre.Text =
-                _activeSession.Customer.FullName;
-
-            TxtBoletaDni.Text =
-                _activeSession.Customer.Dni;
-
-            TxtFacturaRuc.Text =
-                _activeSession.FacturaRuc;
-
-            TxtFacturaRazonSocial.Text =
-                _activeSession.FacturaRazonSocial;
-
-            TxtFacturaDireccion.Text =
-                !string.IsNullOrWhiteSpace(
-                    _activeSession.FacturaDireccion)
-                ? _activeSession.FacturaDireccion
-                : (_activeSession.Customer.Address == "Mostrador"
-                    ? string.Empty
-                    : _activeSession.Customer.Address);
-
-            TxtModalTotalCobrar.Text =
-                $"S/ {_activeSession.CachedTotal:F2}";
-
+            RbBoleta.IsEnabled = false;
+            RbFactura.IsEnabled = false;
+            RbVentaInterna.IsChecked = true;
+            TxtModalTotalCobrar.Text = $"S/ {_activeSession.CachedTotal:F2}";
             CmbPaymentMethod.SelectedIndex = 0;
-
-            TxtMontoRecibido.Text =
-                _activeSession.CachedTotal.ToString(
-                    "F2",
-                    CultureInfo.InvariantCulture);
-
+            TxtMontoRecibido.Text = _activeSession.CachedTotal.ToString("F2", CultureInfo.InvariantCulture);
             ComprobanteType_Changed(this, e);
+            TxtCheckoutSeriePreview.Text = "INT-001: número asignado en SQLite al confirmar";
             RecalculateVueltoOrTip();
-
-            ModalCheckoutOverlay.Visibility =
-                Visibility.Visible;
+            ModalCheckoutOverlay.Visibility = Visibility.Visible;
         }
 
         private void BtnCloseCheckoutModal_Click(
@@ -1765,79 +1666,7 @@ namespace CafeDeMamaOliPOS
         private void BtnConsultarReniec_Click(
             object sender, RoutedEventArgs e)
         {
-            string dni = TxtBoletaDni.Text.Trim();
-
-            if (!Regex.IsMatch(dni, @"^\d{8}$"))
-            {
-                MessageBox.Show(
-                    "Ingrese un DNI válido de 8 dígitos.",
-                    "Consulta RENIEC",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtBoletaDni.Focus();
-                return;
-            }
-
-            if (!_demoMode)
-            {
-                MessageBox.Show(
-                    "La consulta RENIEC real no está integrada. " +
-                    "Ingrese los datos verificados manualmente.");
-
-                return;
-            }
-
-            var padronReniec = new Dictionary<string, string>
-            {
-                { "12345678", "María Elena Quispe Huamán" },
-                { "87654321", "Carlos Alberto Mendoza Rojas" },
-                { "45678912", "Lucía Fernanda Torres Condori" },
-                { "71234568", "Jorge Luis Paredes Mamani" },
-                { "00000000", "Público General" }
-            };
-
-            if (padronReniec.TryGetValue(
-                dni, out string? nombreEncontrado))
-            {
-                TxtBoletaNombre.Text =
-                    nombreEncontrado;
-            }
-            else
-            {
-                string[] nombres =
-                {
-                    "Ana Sofía",
-                    "Luis Miguel",
-                    "Valeria Rosa",
-                    "Diego Armando",
-                    "Carmen Rosa"
-                };
-
-                string[] apellidos =
-                {
-                    "Vargas Quispe",
-                    "Salazar Flores",
-                    "Gutiérrez Chávez",
-                    "Ramos Huanca",
-                    "Castillo Pérez"
-                };
-
-                int idx =
-                    int.Parse(dni.Substring(6, 2))
-                    % nombres.Length;
-
-                TxtBoletaNombre.Text =
-                    $"{nombres[idx]} {apellidos[idx]}";
-            }
-
-            MessageBox.Show(
-                $"CONSULTA SIMULADA\n\n" +
-                $"DNI: {dni}\n" +
-                $"Titular: {TxtBoletaNombre.Text}",
-                "RENIEC - Demostración",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            MessageBox.Show("La consulta RENIEC no está integrada. Registre los datos verificados desde CLIENTE.");
         }
 
         // =====================================================
@@ -1847,575 +1676,75 @@ namespace CafeDeMamaOliPOS
         private void BtnConsultarSunat_Click(
             object sender, RoutedEventArgs e)
         {
-            string ruc = TxtFacturaRuc.Text.Trim();
-
-            if (!Regex.IsMatch(ruc, @"^\d{11}$"))
-            {
-                MessageBox.Show(
-                    "Ingrese un RUC válido de 11 dígitos.",
-                    "Consulta SUNAT",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtFacturaRuc.Focus();
-                return;
-            }
-
-            if (!_demoMode)
-            {
-                MessageBox.Show(
-                    "La consulta SUNAT real no está integrada. " +
-                    "Ingrese los datos verificados manualmente.");
-
-                return;
-            }
-
-            var padronSunat =
-                new Dictionary<string, (string Razon, string Direccion)>
-                {
-                    {
-                        "20512345678",
-                        (
-                            "INVERSIONES GASTRONOMICAS DEMO S.A.C.",
-                            "DIRECCIÓN FICTICIA - CUSCO"
-                        )
-                    },
-                    {
-                        "20601234567",
-                        (
-                            "CORPORACION HOTELERA DEMO E.I.R.L.",
-                            "DIRECCIÓN FICTICIA - CUSCO"
-                        )
-                    },
-                    {
-                        "10456789123",
-                        (
-                            "CLIENTE DE PRUEBA",
-                            "DIRECCIÓN FICTICIA - CUSCO"
-                        )
-                    }
-                };
-
-            if (padronSunat.TryGetValue(ruc, out var infoSunat))
-            {
-                TxtFacturaRazonSocial.Text =
-                    infoSunat.Razon;
-
-                TxtFacturaDireccion.Text =
-                    infoSunat.Direccion;
-            }
-            else if (ruc.StartsWith("20"))
-            {
-                TxtFacturaRazonSocial.Text =
-                    $"EMPRESA COMERCIAL DEMO " +
-                    $"{ruc.Substring(7, 4)} S.A.C.";
-
-                TxtFacturaDireccion.Text =
-                    "DIRECCIÓN FICTICIA - CUSCO";
-            }
-            else
-            {
-                TxtFacturaRazonSocial.Text =
-                    $"CLIENTE DEMO {ruc.Substring(7, 4)}";
-
-                TxtFacturaDireccion.Text =
-                    "DIRECCIÓN FICTICIA - CUSCO";
-            }
-
-            MessageBox.Show(
-                $"CONSULTA SIMULADA\n\n" +
-                $"RUC: {ruc}\n" +
-                $"Razón Social: {TxtFacturaRazonSocial.Text}",
-                "SUNAT - Demostración",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            MessageBox.Show("La consulta SUNAT no está integrada. La emisión fiscal no está disponible.");
         }
 
         // =====================================================
         // CONFIRMAR Y REGISTRAR VENTA
         // =====================================================
 
-        private void BtnConfirmarPagoFinal_Click(
-            object sender, RoutedEventArgs e)
+        private async void BtnConfirmarPagoFinal_Click(object sender, RoutedEventArgs e)
         {
-            if (!_stateReady ||
-                _activeSession.Items.Count == 0)
-            {
-                MessageBox.Show(
-                    "No hay una venta disponible para registrar.");
-
-                return;
-            }
-
-            // Recalcular antes de conservar los importes históricos.
-
+            if (_sesion == null || _procesandoCobro || _cobroIncierto || _activeSession.Items.Count == 0) return;
+            if (RbVentaInterna.IsChecked != true || _activeSession.DiscountPercent != 0 || _activeSession.IgvPercent != 18m)
+            { MessageBox.Show("Solo se admite el registro interno sin descuento en esta fase."); return; }
             RecalculateTotals();
-
-            string metodoPago =
-                (CmbPaymentMethod.SelectedItem as ComboBoxItem)
-                ?.Content?.ToString() ?? "Efectivo";
-
-            string docType;
-            string serieCorrelativo;
-            string docNumber;
-            string clientName;
-            string clientAddress;
-
-            // ================= VENTA INTERNA =================
-
-            if (RbVentaInterna.IsChecked == true)
+            decimal total = _activeSession.CachedTotal;
+            string metodo = (CmbPaymentMethod.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "";
+            if (!TryLeerMontoRecibido(out decimal recibido) || total <= 0 ||
+                (metodo == "Efectivo" ? recibido < total : recibido != total) ||
+                (metodo != "Efectivo" && metodo != "Tarjeta" && metodo != "Yape / Plin"))
+            { MessageBox.Show("Revise el importe: efectivo suficiente o pago digital exacto."); return; }
+            if (metodo != "Efectivo" && MessageBox.Show($"¿Verificó la recepción de S/ {total:F2} por {metodo}?",
+                "Confirmar pago digital", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            _procesandoCobro = true;
+            IsEnabled = false;
+            Guid op = Guid.NewGuid();
+            bool enviado = false;
+            try
             {
-                docType = InternalType;
-
-                serieCorrelativo =
-                    $"{_serieInterna}-{_correlativoInterno:D6}";
-
-                docNumber = _activeSession.Customer.Dni;
-                clientName = _activeSession.Customer.FullName;
-                clientAddress = _activeSession.Customer.Address;
-            }
-
-            // ================= BOLETA =================
-
-            else if (RbBoleta.IsChecked == true)
-            {
-                string nombreBoleta =
-                    TxtBoletaNombre.Text.Trim();
-
-                string dniBoleta =
-                    TxtBoletaDni.Text.Trim();
-
-                if (string.IsNullOrWhiteSpace(nombreBoleta) ||
-                    !Regex.IsMatch(dniBoleta, @"^\d{8}$"))
+                var turno = await _servicioCaja.ConsultarTurnoAsync(_sesion);
+                if (!turno.Exitoso || turno.Valor == null)
+                { MessageBox.Show(turno.Error?.Mensaje ?? "Abra un turno de caja antes de cobrar."); return; }
+                var lineas = _activeSession.Items.Select(i => new LineaCobroLocal(i.ProductId, i.Quantity, i.UnitPrice)).ToList();
+                var solicitud = new CobroLocalRequest(op, turno.Valor.Id, _activeSession.Customer.ClienteId,
+                    _activeSession.IsTakeaway, lineas, total, new DatosCobroRequest(metodo, 0m, 0m, recibido, metodo != "Efectivo"), _activeSession.BorradorId);
+                enviado = true;
+                var resultado = await _servicioCobro.ConfirmarCobroLocalAsync(solicitud, _sesion);
+                if (!resultado.Exitoso || resultado.Valor == null)
                 {
-                    MessageBox.Show(
-                        "Ingrese el nombre y un DNI válido de 8 dígitos.",
-                        "Validación Boleta",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-
-                    return;
+                    if (resultado.Error?.Codigo == CodigosErrorPos.EstadoInvalido || resultado.Error?.Codigo == CodigosErrorPos.OperacionDuplicada)
+                    { _cobroIncierto = true; ModalCheckoutOverlay.Visibility = Visibility.Collapsed; }
+                    MessageBox.Show((resultado.Error?.Mensaje ?? "No se pudo registrar.") + $"\nOperación: {op}"); return;
                 }
-
-                docType = "Boleta";
-
-                serieCorrelativo =
-                    $"{_serieBoleta}-{_correlativoBoleta:D6}";
-
-                docNumber = dniBoleta;
-                clientName = nombreBoleta;
-                clientAddress = _activeSession.Customer.Address;
+                var v = resultado.Valor;
+                _lastGeneratedSerieCorrelativo = v.SerieNumeroComprobante;
+                var sb = new StringBuilder();
+                sb.AppendLine("CAFETERÍA DE MAMÁ OLI");
+                sb.AppendLine("COMPROBANTE INTERNO - SIN VALIDEZ TRIBUTARIA");
+                sb.AppendLine(v.SerieNumeroComprobante);
+                sb.AppendLine($"Venta #{v.VentaId} | {DateTime.Now:dd/MM/yyyy HH:mm:ss}");
+                sb.AppendLine($"Cliente: {_activeSession.Customer.FullName}");
+                foreach (var i in _activeSession.Items) sb.AppendLine($"{i.Quantity} x {i.Name}   S/ {i.LineTotal:F2}");
+                sb.AppendLine($"Base informativa: S/ {v.BaseInformativa:F2}");
+                sb.AppendLine($"IGV incluido (informativo 18%): S/ {v.ImpuestoInformativo:F2}");
+                sb.AppendLine($"Total: S/ {v.TotalPagado:F2} | {metodo}");
+                sb.AppendLine($"Recibido: S/ {recibido:F2} | Vuelto: S/ {v.Vuelto:F2}");
+                TxtReceiptTitle.Text = "Venta interna registrada en SQLite";
+                TxtInvoiceDocumentContent.Text = sb.ToString();
+                ModalCheckoutOverlay.Visibility = Visibility.Collapsed;
+                if (_saleSessions.Count > 1) { _saleSessions.Remove(_activeSession); SwitchToSession(_saleSessions.First()); }
+                else ResetCurrentSessionForNewSale();
+                UpdateSessionHeaderUI();
+                ModalInvoicePreviewOverlay.Visibility = Visibility.Visible;
+                await LoadCatalogAsync();
             }
-
-            // ================= FACTURA =================
-
-            else if (RbFactura.IsChecked == true)
+            catch (Exception)
             {
-                string ruc =
-                    TxtFacturaRuc.Text.Trim();
-
-                string razonSocial =
-                    TxtFacturaRazonSocial.Text.Trim();
-
-                string dirFiscal =
-                    TxtFacturaDireccion.Text.Trim();
-
-                if (!Regex.IsMatch(ruc, @"^\d{11}$"))
-                {
-                    MessageBox.Show(
-                        "El RUC debe contener exactamente 11 dígitos.",
-                        "Validación Factura",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-
-                    TxtFacturaRuc.Focus();
-                    return;
-                }
-
-                if (string.IsNullOrWhiteSpace(razonSocial) ||
-                    string.IsNullOrWhiteSpace(dirFiscal))
-                {
-                    MessageBox.Show(
-                        "Complete la Razón Social y Dirección Fiscal.",
-                        "Validación Factura",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-
-                    return;
-                }
-
-                docType = "Factura";
-
-                serieCorrelativo =
-                    $"{_serieFactura}-{_correlativoFactura:D6}";
-
-                docNumber = ruc;
-                clientName = razonSocial;
-                clientAddress = dirFiscal;
+                if (enviado) { _cobroIncierto = true; ModalCheckoutOverlay.Visibility = Visibility.Collapsed; }
+                MessageBox.Show($"No se pudo completar la operación. Verifique SQLite antes de reintentar. ID: {op}");
             }
-            else
-            {
-                MessageBox.Show(
-                    "Seleccione el tipo de registro.");
-
-                return;
-            }
-
-            // ================= VALIDAR MONTO =================
-
-if (!TryLeerMontoRecibido(out decimal recibido))
-{
-    MessageBox.Show(
-        "Ingrese un monto recibido válido.",
-        "Monto Inválido",
-        MessageBoxButton.OK,
-        MessageBoxImage.Warning);
-
-    return;
-}
-
-decimal totalVenta =
-    _activeSession.CachedTotal;
-
-bool esEfectivo =
-    metodoPago == "Efectivo";
-
-bool esDigital =
-    metodoPago == "Tarjeta" ||
-    metodoPago == "Yape / Plin" ||
-    metodoPago == "Yape" ||
-    metodoPago == "Plin";
-
-if (!esEfectivo && !esDigital)
-{
-    MessageBox.Show(
-        "Seleccione un método de pago válido.",
-        "Método de Pago",
-        MessageBoxButton.OK,
-        MessageBoxImage.Warning);
-
-    return;
-}
-
-// =========================================================
-// VALIDACIÓN DE EFECTIVO
-// =========================================================
-
-if (esEfectivo && recibido < totalVenta)
-{
-    MessageBox.Show(
-        "El monto recibido es menor al total a pagar.",
-        "Monto Insuficiente",
-        MessageBoxButton.OK,
-        MessageBoxImage.Warning);
-
-    return;
-}
-
-// =========================================================
-// VALIDACIÓN DE PAGOS DIGITALES
-// =========================================================
-
-if (esDigital && recibido != totalVenta)
-{
-    MessageBox.Show(
-        "El importe del pago digital debe ser exacto.\n\n" +
-        $"Total de la venta: S/ {totalVenta:F2}\n" +
-        $"Monto recibido: S/ {recibido:F2}\n\n" +
-        "Los pagos digitales no generan vuelto " +
-        "ni propinas automáticas.",
-        "Importe Digital Incorrecto",
-        MessageBoxButton.OK,
-        MessageBoxImage.Warning);
-
-    return;
-}
-
-// =========================================================
-// CONFIRMACIÓN MANUAL DE PAGO DIGITAL
-// =========================================================
-
-            if (esDigital)
-        {
-        var confirmacion = MessageBox.Show(
-        "¿Confirma haber verificado la recepción del pago?\n\n" +
-        $"Método: {metodoPago}\n" +
-        $"Importe: S/ {totalVenta:F2}",
-        "Confirmar Pago Digital",
-        MessageBoxButton.YesNo,
-        MessageBoxImage.Question);
-
-            if (confirmacion != MessageBoxResult.Yes)
-                {
-             return;
-                }
-            }
-
-            // =========================================================
-            // VUELTO EXCLUSIVO PARA PAGOS EN EFECTIVO
-            // =========================================================
-
-                decimal diferencia =
-            recibido - totalVenta;
-
-                decimal propinaTarjeta = 0m;
-
-                decimal vueltoEfectivo = esEfectivo
-                ? diferencia
-                : 0m;
-            // =================================================
-            // GUARDAR IMPORTES HISTÓRICOS CORREGIDOS
-            // =================================================
-
-            var completedRecord = new CompletedSaleRecord
-            {
-                Date = DateTime.Now,
-
-                DocType = docType,
-
-                SerieCorrelativo = serieCorrelativo,
-
-                DocNumber = docNumber,
-
-                ClientName = clientName,
-
-                PaymentMethod = metodoPago,
-
-                // Importe original de los productos.
-
-                GrossAmount = _activeSession.GrossAmount,
-
-                // Descuento aplicado al momento de la venta.
-
-                DiscountPercent = _activeSession.DiscountPercent,
-
-                DiscountAmount = _activeSession.DiscountAmount,
-
-                // Impuesto realmente aplicado.
-
-                IgvPercent = _activeSession.IgvPercent,
-
-                TaxableBase = _activeSession.TaxableBase,
-
-                TaxAmount = _activeSession.TaxAmount,
-
-                // Total final sin duplicar el IGV.
-
-                Total = _activeSession.CachedTotal,
-
-                TipAmount = propinaTarjeta,
-
-                IsClosedInShift = false,
-
-                SoldItems = _activeSession.Items
-                    .Select(i => new CartItem
-                    {
-                        ProductId = i.ProductId,
-                        Name = i.Name,
-                        UnitPrice = i.UnitPrice,
-                        Quantity = i.Quantity
-                    })
-                    .ToList()
-            };
-
-            // ================= GUARDAR E INCREMENTAR =================
-
-            bool saved = CommitState(() =>
-            {
-                _completedSales.Add(completedRecord);
-
-                checked
-                {
-                    if (docType == "Boleta")
-                    {
-                        _correlativoBoleta++;
-                    }
-                    else if (docType == "Factura")
-                    {
-                        _correlativoFactura++;
-                    }
-                    else if (docType == InternalType)
-                    {
-                        _correlativoInterno++;
-                    }
-                }
-            });
-
-            if (!saved)
-                return;
-
-            _lastGeneratedSerieCorrelativo =
-                serieCorrelativo;
-
-            // ================= GENERAR TICKET =================
-
-            string modalidad =
-                _activeSession.IsTakeaway
-                ? "PARA LLEVAR"
-                : "CONSUMO EN LOCAL";
-
-            var sb = new StringBuilder();
-
-            sb.AppendLine("==========================================");
-            sb.AppendLine("         CAFETERÍA DE MAMÁ OLI");
-            sb.AppendLine("          Cusco - Cusco - Perú");
-            sb.AppendLine("==========================================");
-
-            if (docType == InternalType)
-            {
-                sb.AppendLine("           VENTA INTERNA");
-                sb.AppendLine("           SIN VALOR FISCAL");
-
-                TxtReceiptTitle.Text =
-                    "Venta Interna Registrada";
-            }
-            else if (docType == "Boleta")
-            {
-                sb.AppendLine("       BOLETA - REGISTRO LOCAL");
-
-                TxtReceiptTitle.Text =
-                    "Boleta Registrada";
-            }
-            else
-            {
-                sb.AppendLine("       FACTURA - REGISTRO LOCAL");
-
-                TxtReceiptTitle.Text =
-                    "Factura Registrada";
-            }
-
-            if (_demoMode)
-            {
-                sb.AppendLine(
-                    "    DEMOSTRACIÓN - DATOS FICTICIOS");
-            }
-            else
-            {
-                sb.AppendLine(
-                    "   NO ACREDITA EMISIÓN ELECTRÓNICA SUNAT");
-            }
-
-            sb.AppendLine(
-                $"Serie y N°: {serieCorrelativo}");
-
-            sb.AppendLine(
-                $"Fecha: {completedRecord.Date:dd/MM/yyyy HH:mm:ss}");
-
-            sb.AppendLine(
-                $"Modalidad: {modalidad}");
-
-            sb.AppendLine(
-                $"Tipo de Pago: {metodoPago.ToUpper()}");
-
-            sb.AppendLine("------------------------------------------");
-
-            if (docType == "Factura")
-            {
-                sb.AppendLine(
-                    $"Razón Social: {clientName}");
-
-                sb.AppendLine(
-                    $"RUC: {docNumber}");
-            }
-            else
-            {
-                sb.AppendLine(
-                    $"Cliente: {clientName}");
-
-                sb.AppendLine(
-                    $"DNI: {docNumber}");
-            }
-
-            if (!string.IsNullOrWhiteSpace(clientAddress))
-            {
-                sb.AppendLine(
-                    $"Dirección: {clientAddress}");
-            }
-
-            sb.AppendLine("------------------------------------------");
-            sb.AppendLine("CANT  DESCRIPCIÓN                IMPORTE");
-            sb.AppendLine("------------------------------------------");
-
-            foreach (var item in completedRecord.SoldItems)
-            {
-                string prodName =
-                    item.Name.Length > 22
-                    ? item.Name.Substring(0, 22)
-                    : item.Name.PadRight(22);
-
-                sb.AppendLine(
-                    $"{item.Quantity,3}   {prodName}   " +
-                    $"S/{item.LineTotal,6:F2}");
-            }
-
-            sb.AppendLine("------------------------------------------");
-
-            // ================= IMPORTES CORREGIDOS =================
-
-            sb.AppendLine(
-                $"Importe bruto: S/ {completedRecord.GrossAmount:F2}");
-
-            sb.AppendLine(
-                $"Descuento ({completedRecord.DiscountPercent:0.##}%): " +
-                $"S/ {completedRecord.DiscountAmount:F2}");
-
-            sb.AppendLine(
-                $"Base imponible: S/ {completedRecord.TaxableBase:F2}");
-
-            sb.AppendLine(
-                $"IGV incluido ({completedRecord.IgvPercent:0.##}%): " +
-                $"S/ {completedRecord.TaxAmount:F2}");
-
-            sb.AppendLine(
-                $"Total Consumo: S/ {completedRecord.Total:F2}");
-
-            if (propinaTarjeta > 0)
-            {
-                sb.AppendLine(
-                    $"Propina (Tarjeta): S/ {propinaTarjeta:F2}");
-
-                sb.AppendLine(
-                    $"TOTAL COBRADO: S/ " +
-                    $"{completedRecord.GrandTotal:F2}");
-            }
-            else
-            {
-                sb.AppendLine(
-                    $"TOTAL COBRADO: S/ " +
-                    $"{_activeSession.CachedTotal:F2}");
-
-                if (vueltoEfectivo > 0)
-                {
-                    sb.AppendLine(
-                        $"Vuelto Entregado: S/ {vueltoEfectivo:F2}");
-                }
-            }
-
-            sb.AppendLine("==========================================");
-            sb.AppendLine("   ¡Gracias por su preferencia en Mamá Oli!");
-            sb.AppendLine("==========================================");
-
-            TxtInvoiceDocumentContent.Text =
-                sb.ToString();
-
-            ModalCheckoutOverlay.Visibility =
-                Visibility.Collapsed;
-
-            ModalInvoicePreviewOverlay.Visibility =
-                Visibility.Visible;
-
-            if (_saleSessions.Count > 1)
-            {
-                _saleSessions.Remove(_activeSession);
-
-                SwitchToSession(_saleSessions.First());
-            }
-            else
-            {
-                ResetCurrentSessionForNewSale();
-            }
-
-            UpdateSessionHeaderUI();
+            finally { IsEnabled = true; _procesandoCobro = false; }
         }
 
         // =====================================================
@@ -2482,15 +1811,66 @@ if (esDigital && recibido != totalVenta)
         // CANCELAR ORDEN
         // =====================================================
 
-        private void BtnCancelOrder_Click(
-            object sender, RoutedEventArgs e)
+        private async void BtnCancelOrder_Click(object sender, RoutedEventArgs e)
         {
-            ResetCurrentSessionForNewSale();
+            if (_sesion is null || _procesandoCobro) return;
+            if (_cobroIncierto) { MessageBox.Show("Consulte SQLite antes de descartar una operación incierta."); return; }
+            if (MessageBox.Show("¿Descartar este pedido pendiente?", "Cancelar pedido", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            IsEnabled = false;
+            try
+            {
+                if (_activeSession.BorradorId is int id)
+                {
+                    var r = await _servicioBorradores.DescartarAsync(id, _sesion);
+                    if (!r.Exitoso) { MessageBox.Show(r.Error?.Mensaje ?? "No se pudo descartar."); return; }
+                }
+                if (_saleSessions.Count > 1) { _saleSessions.Remove(_activeSession); SwitchToSession(_saleSessions.First()); }
+                else ResetCurrentSessionForNewSale();
+                UpdateSessionHeaderUI();
+            }
+            finally { IsEnabled = true; }
+        }
+
+        private async Task<bool> RecuperarBorradoresAsync()
+        {
+            var r = await _servicioBorradores.ListarAsync(_sesion!);
+            if (!r.Exitoso || r.Valor is null) { MessageBox.Show(r.Error?.Mensaje ?? "No se pudieron recuperar los pedidos."); return false; }
+            _saleSessions.Clear();
+            foreach (var x in r.Valor)
+            {
+                var b = x.Borrador;
+                var c = b.ClienteId.HasValue ? new Customer { ClienteId = b.ClienteId, FullName = b.ClienteNombre ?? "Cliente", Dni = x.Documento ?? "", Phone = x.Telefono ?? "-", Address = b.EsParaLlevar ? "Recojo en local" : "Mostrador" } : CreateDefaultCustomer();
+                _saleSessions.Add(new SaleSession { BorradorId = b.Id, SessionId = _sessionCounter++, IsTakeaway = b.EsParaLlevar, Customer = c, ComprobanteType = InternalType, Items = new ObservableCollection<CartItem>(b.Lineas.Select(l => new CartItem { ProductId = l.ProductoId, Name = l.NombreProducto, Quantity = l.Cantidad, UnitPrice = l.PrecioAplicado })), CachedTotal = b.ConsumoBruto });
+            }
+            if (_saleSessions.Count == 0) InitializeFirstSession();
+            else SwitchToSession(_saleSessions.First());
+            SessionsListBox.Items.Refresh();
+            TakeawaySessionsListBox.Items.Refresh();
+            return true;
+        }
+
+        private async void BtnGuardarPedidoSqlite_Click(object sender, RoutedEventArgs e)
+        {
+            if (_sesion is null || _procesandoCobro || _cobroIncierto || _operacionCliente) return;
+            if (_activeSession.Items.Count == 0) { MessageBox.Show("Agregue productos."); return; }
+            if (!_activeSession.Customer.ClienteId.HasValue && (_activeSession.IsTakeaway || _activeSession.Customer.Dni != "00000000")) { MessageBox.Show("Registre el cliente antes de guardar."); return; }
+            IsEnabled = false;
+            try
+            {
+                var r = await _servicioBorradores.GuardarAsync(_activeSession.BorradorId, _activeSession.Customer.ClienteId, _activeSession.IsTakeaway, _activeSession.Items.Select(i => new LineaCobroLocal(i.ProductId, i.Quantity, i.UnitPrice)).ToList(), _sesion);
+                if (!r.Exitoso) { MessageBox.Show(r.Error?.Mensaje ?? "No se pudo guardar."); return; }
+                _activeSession.BorradorId = r.Valor;
+                UpdateSessionHeaderUI();
+                SessionsListBox.Items.Refresh(); TakeawaySessionsListBox.Items.Refresh();
+                MessageBox.Show($"Pedido #{r.Valor} guardado en SQLite. Guarde nuevamente si realiza cambios.");
+            }
+            finally { IsEnabled = true; }
         }
 
         private void ResetCurrentSessionForNewSale()
         {
             _activeSession.Items.Clear();
+            _activeSession.BorradorId = null;
 
             _activeSession.DiscountPercent = 0;
             _activeSession.IsTakeaway = false;
@@ -2516,16 +1896,67 @@ if (esDigital && recibido != totalVenta)
         // PANEL DE GERENCIA
         // =====================================================
 
-        private void BtnOpenGerenciaModal_Click(
-            object sender, RoutedEventArgs e)
+        private void BtnAbrirCajaSqlite_Click(object sender, RoutedEventArgs e)
         {
-            TxtGerenciaSeriesPreview.Text =
-                $"Boleta: {_serieBoleta} • " +
-                $"Factura: {_serieFactura} • " +
-                $"Interna: {_serieInterna}";
+            if (_sesion is null || _operacionCatalogo || _operacionCliente || _procesandoCobro) return;
+            if (_cobroIncierto) { MessageBox.Show("Verifique el cobro pendiente antes de gestionar caja."); return; }
+            new CajaAperturaWindow(_servicioCaja, _sesion) { Owner = this }.ShowDialog();
+        }
 
-            ModalGerenciaOverlay.Visibility =
-                Visibility.Visible;
+        private async void BtnOpenGerenciaModal_Click(object sender, RoutedEventArgs e)
+        {
+            if (_sesion is null || _consultandoGerencia || _operacionCatalogo || _operacionCliente || _procesandoCobro) return;
+            if (!EsAdministrador) { MessageBox.Show("Gerencia requiere un administrador."); return; }
+            var sesion = _sesion;
+            _consultandoGerencia = true;
+            try
+            {
+                var r = await _servicioGerencia.ConsultarAsync(sesion);
+                if (_sesion != sesion) return;
+                if (!r.Exitoso || r.Valor is null) { MessageBox.Show(r.Error?.Mensaje ?? "No se pudo leer SQLite."); return; }
+                _ventasGerencia = r.Valor.Ventas.Select(v => new CompletedSaleRecord
+                {
+                    Date = v.FechaPeru, DocType = InternalType, SerieCorrelativo = v.Comprobante,
+                    DocNumber = "No almacenado", ClientName = v.Cliente, PaymentMethod = v.MetodoPago,
+                    GrossAmount = v.Bruto, DiscountPercent = v.DescuentoPorcentaje,
+                    DiscountAmount = decimal.Round(v.Bruto * v.DescuentoPorcentaje / 100m, 2, MidpointRounding.AwayFromZero),
+                    Total = v.Consumo, TipAmount = v.Propina,
+                    SoldItems = v.Lineas.Select(l => new CartItem { ProductId = l.ProductoId, Name = l.Nombre, Quantity = l.Cantidad, UnitPrice = l.PrecioUnitario }).ToList()
+                    // IGV histórico no persistido: dejar nulo, no inferirlo.
+                }).ToList();
+                _cierresGerencia = r.Valor.Cierres.Select(c => new ShiftCloseRecord
+                {
+                    ShiftNumber = c.TurnoId, CashierName = c.Usuario, ClosedAt = c.FechaPeru,
+                    TotalSales = c.VentasConfirmadasActuales, TotalTips = c.PropinasActuales,
+                    CashIn = c.Ingresos, CashOut = c.Egresos, FinalDrawer = c.Contado,
+                    InitialDrawer = c.Fondo, ExpectedDrawer = c.Esperado, Difference = c.Diferencia
+                }).ToList();
+                TxtGerenciaSeriesPreview.Text = "Administración de cuentas";
+                ModalGerenciaOverlay.Visibility = Visibility.Visible;
+            }
+            finally { _consultandoGerencia = false; }
+        }
+
+        private async void BtnAnulaciones_Click(object sender, RoutedEventArgs e)
+        {
+            if (_sesion is null || !EsAdministrador || _procesandoCobro || _cobroIncierto || _operacionCatalogo || _operacionCliente) return;
+            ModalGerenciaOverlay.Visibility = Visibility.Collapsed;
+            new AnulacionesWindow(_servicioAnulacion, _servicioAutenticacion, _sesion) { Owner = this }.ShowDialog();
+            await LoadCatalogAsync();
+        }
+
+        private void BtnUsuarios_Click(object sender, RoutedEventArgs e)
+        {
+            if (_sesion is null || !EsAdministrador || _procesandoCobro || _cobroIncierto || _operacionCatalogo || _operacionCliente) return;
+            ModalGerenciaOverlay.Visibility = Visibility.Collapsed;
+            new UsuariosWindow(_servicioUsuarios, _sesion) { Owner = this }.ShowDialog();
+        }
+
+        private void BtnRespaldo_Click(object sender, RoutedEventArgs e)
+        {
+            if (_sesion is null || !EsAdministrador || _procesandoCobro || _cobroIncierto || _operacionCatalogo || _operacionCliente) return;
+            ModalGerenciaOverlay.Visibility = Visibility.Collapsed;
+            new RespaldoWindow(_servicioRespaldo, _sesion) { Owner = this }.ShowDialog();
         }
 
         private void BtnCloseGerenciaModal_Click(
@@ -2542,15 +1973,8 @@ if (esDigital && recibido != totalVenta)
         private void BtnOpenCashMovementFromGerencia_Click(
             object sender, RoutedEventArgs e)
         {
-            RbCashIngreso.IsChecked = true;
-
-            TxtCashMoveAmount.Text = string.Empty;
-            TxtCashMoveReason.Text = string.Empty;
-
-            ModalCashMovementOverlay.Visibility =
-                Visibility.Visible;
-
-            TxtCashMoveAmount.Focus();
+            ModalGerenciaOverlay.Visibility = Visibility.Collapsed;
+            BtnAbrirCajaSqlite_Click(sender, e);
         }
 
         private void BtnCloseCashMovementModal_Click(
@@ -2563,64 +1987,8 @@ if (esDigital && recibido != totalVenta)
         private void BtnSaveCashMovement_Click(
             object sender, RoutedEventArgs e)
         {
-            if (!decimal.TryParse(
-                TxtCashMoveAmount.Text.Replace(",", "."),
-                NumberStyles.Any,
-                CultureInfo.InvariantCulture,
-                out decimal amount) || amount <= 0)
-            {
-                MessageBox.Show(
-                    "Ingrese un monto válido mayor a S/ 0.00.",
-                    "Validación de Caja",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtCashMoveAmount.Focus();
-                return;
-            }
-
-            string reason =
-                TxtCashMoveReason.Text.Trim();
-
-            if (string.IsNullOrWhiteSpace(reason))
-            {
-                MessageBox.Show(
-                    "Ingrese el motivo del movimiento de efectivo.",
-                    "Validación de Caja",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                TxtCashMoveReason.Focus();
-                return;
-            }
-
-            bool isIngreso =
-                RbCashIngreso.IsChecked == true;
-
-            if (!CommitState(() =>
-            {
-                _currentShiftCashMovements.Add(
-                    new CashMovementRecord
-                    {
-                        Timestamp = DateTime.Now,
-                        IsIngreso = isIngreso,
-                        Amount = amount,
-                        Reason = reason
-                    });
-            }))
-            {
-                return;
-            }
-
-            TxtCashMoveAmount.Text = string.Empty;
-            TxtCashMoveReason.Text = string.Empty;
-
-            MessageBox.Show(
-                $"{(isIngreso ? "Ingreso" : "Egreso")} " +
-                $"de S/ {amount:F2} registrado correctamente.",
-                "Movimiento Registrado",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            ModalCashMovementOverlay.Visibility = Visibility.Collapsed;
+            BtnAbrirCajaSqlite_Click(sender, e);
         }
 
         // =====================================================
@@ -2630,79 +1998,8 @@ if (esDigital && recibido != totalVenta)
         private void BtnOpenCashCloseFromGerencia_Click(
             object sender, RoutedEventArgs e)
         {
-            var openSales = _completedSales
-                .Where(s => !s.IsClosedInShift)
-                .ToList();
-
-            decimal efectivoVentas = openSales
-                .Where(s => s.PaymentMethod == "Efectivo")
-                .Sum(s => s.Total);
-
-            decimal yapeVentas = openSales
-                .Where(s => s.PaymentMethod == "Yape / Plin")
-                .Sum(s => s.Total);
-
-            decimal tarjetaVentas = openSales
-                .Where(s => s.PaymentMethod == "Tarjeta")
-                .Sum(s => s.Total);
-
-            decimal propinasTarjeta =
-                openSales.Sum(s => s.TipAmount);
-
-            decimal totalVentasYPropinas =
-                openSales.Sum(s => s.GrandTotal);
-
-            decimal totalIngreso =
-                _currentShiftCashMovements
-                    .Where(m => m.IsIngreso)
-                    .Sum(m => m.Amount);
-
-            decimal totalEgreso =
-                _currentShiftCashMovements
-                    .Where(m => !m.IsIngreso)
-                    .Sum(m => m.Amount);
-
-            decimal efectivoFinalGaveta =
-                efectivoVentas +
-                totalIngreso -
-                totalEgreso;
-
-            int cantidadInternas =
-                openSales.Count(s =>
-                    s.DocType == InternalType);
-
-            TxtCashCloseShiftInfo.Text =
-                $"Turno #{_shiftCounter} • " +
-                $"Cajero: {TxtLoggedUserName.Text} • " +
-                $"Ventas: {openSales.Count} • " +
-                $"Internas: {cantidadInternas}";
-
-            TxtCloseEfectivo.Text =
-                $"S/ {efectivoVentas:F2}";
-
-            TxtCloseYape.Text =
-                $"S/ {yapeVentas:F2}";
-
-            TxtCloseTarjeta.Text =
-                $"S/ {tarjetaVentas:F2}";
-
-            TxtClosePropinas.Text =
-                $"S/ {propinasTarjeta:F2}";
-
-            TxtCloseTotalVentas.Text =
-                $"S/ {totalVentasYPropinas:F2}";
-
-            TxtCloseMontoIngreso.Text =
-                $"S/ {totalIngreso:F2}";
-
-            TxtCloseMontoEgreso.Text =
-                $"S/ {totalEgreso:F2}";
-
-            TxtCloseEfectivoGaveta.Text =
-                $"S/ {efectivoFinalGaveta:F2}";
-
-            ModalCashCloseOverlay.Visibility =
-                Visibility.Visible;
+            ModalGerenciaOverlay.Visibility = Visibility.Collapsed;
+            BtnAbrirCajaSqlite_Click(sender, e);
         }
 
         private void BtnCloseCashCloseModal_Click(
@@ -2715,73 +2012,8 @@ if (esDigital && recibido != totalVenta)
         private void BtnConfirmarCierreCaja_Click(
             object sender, RoutedEventArgs e)
         {
-            var openSales = _completedSales
-                .Where(s => !s.IsClosedInShift)
-                .ToList();
-
-            decimal efectivoVentas = openSales
-                .Where(s => s.PaymentMethod == "Efectivo")
-                .Sum(s => s.Total);
-
-            decimal totalVentas =
-                openSales.Sum(s => s.Total);
-
-            decimal totalTips =
-                openSales.Sum(s => s.TipAmount);
-
-            decimal totalIngreso =
-                _currentShiftCashMovements
-                    .Where(m => m.IsIngreso)
-                    .Sum(m => m.Amount);
-
-            decimal totalEgreso =
-                _currentShiftCashMovements
-                    .Where(m => !m.IsIngreso)
-                    .Sum(m => m.Amount);
-
-            decimal efectivoFinalGaveta =
-                efectivoVentas +
-                totalIngreso -
-                totalEgreso;
-
-            if (!CommitState(() =>
-            {
-                _shiftCloseHistory.Add(
-                    new ShiftCloseRecord
-                    {
-                        ShiftNumber = _shiftCounter++,
-                        CashierName = TxtLoggedUserName.Text,
-                        ClosedAt = DateTime.Now,
-                        TotalSales = totalVentas,
-                        TotalTips = totalTips,
-                        CashIn = totalIngreso,
-                        CashOut = totalEgreso,
-                        FinalDrawer = efectivoFinalGaveta
-                    });
-
-                foreach (var sale in openSales)
-                {
-                    sale.IsClosedInShift = true;
-                }
-
-                _currentShiftCashMovements.Clear();
-            }))
-            {
-                return;
-            }
-
-            MessageBox.Show(
-                $"Cierre de Caja del Turno #{_shiftCounter - 1} " +
-                "guardado correctamente.\n\n" +
-                $"Ventas: S/ {totalVentas:F2}\n" +
-                $"Propinas: S/ {totalTips:F2}\n" +
-                $"Efectivo Final: S/ {efectivoFinalGaveta:F2}",
-                "Cierre de Caja Completado",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-
-            ModalCashCloseOverlay.Visibility =
-                Visibility.Collapsed;
+            ModalCashCloseOverlay.Visibility = Visibility.Collapsed;
+            BtnAbrirCajaSqlite_Click(sender, e);
         }
 
         // =====================================================
@@ -2791,18 +2023,7 @@ if (esDigital && recibido != totalVenta)
         private void BtnOpenSeriesConfigFromGerencia_Click(
             object sender, RoutedEventArgs e)
         {
-            TxtConfigSerieBoleta.Text = _serieBoleta;
-
-            TxtConfigCorrBoleta.Text =
-                _correlativoBoleta.ToString();
-
-            TxtConfigSerieFactura.Text = _serieFactura;
-
-            TxtConfigCorrFactura.Text =
-                _correlativoFactura.ToString();
-
-            ModalSeriesConfigOverlay.Visibility =
-                Visibility.Visible;
+            MessageBox.Show("La serie interna INT-001 se asigna en SQLite. La emisión fiscal no está integrada.");
         }
 
         private void BtnCloseSeriesConfigModal_Click(
@@ -2815,95 +2036,8 @@ if (esDigital && recibido != totalVenta)
         private void BtnSaveSeriesConfig_Click(
             object sender, RoutedEventArgs e)
         {
-            string sBol =
-                TxtConfigSerieBoleta.Text.Trim().ToUpper();
-
-            string sFac =
-                TxtConfigSerieFactura.Text.Trim().ToUpper();
-
-            if (!Regex.IsMatch(sBol, @"^B\d{3}$"))
-            {
-                MessageBox.Show(
-                    "La serie de Boleta debe comenzar con B " +
-                    "seguida de 3 números. Ejemplo: B001.");
-
-                TxtConfigSerieBoleta.Focus();
-                return;
-            }
-
-            if (!Regex.IsMatch(sFac, @"^F\d{3}$"))
-            {
-                MessageBox.Show(
-                    "La serie de Factura debe comenzar con F " +
-                    "seguida de 3 números. Ejemplo: F001.");
-
-                TxtConfigSerieFactura.Focus();
-                return;
-            }
-
-            if (!int.TryParse(
-                TxtConfigCorrBoleta.Text.Trim(),
-                out int corrBol) || corrBol < 1 ||
-
-                !int.TryParse(
-                TxtConfigCorrFactura.Text.Trim(),
-                out int corrFac) || corrFac < 1)
-            {
-                MessageBox.Show(
-                    "Ingrese correlativos mayores o iguales a 1.");
-
-                return;
-            }
-
-            if (corrBol < NextAfterHistory(sBol) ||
-                corrFac < NextAfterHistory(sFac) ||
-
-                (sBol == _serieBoleta &&
-                 corrBol < _correlativoBoleta) ||
-
-                (sFac == _serieFactura &&
-                 corrFac < _correlativoFactura))
-            {
-                MessageBox.Show(
-                    "No se puede retroceder a una numeración " +
-                    "ya registrada o reservada.",
-                    "Validación de Correlativos",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                return;
-            }
-
-            if (!CommitState(() =>
-            {
-                _serieBoleta = sBol;
-                _correlativoBoleta = corrBol;
-
-                _serieFactura = sFac;
-                _correlativoFactura = corrFac;
-            }))
-            {
-                return;
-            }
-
-            TxtGerenciaSeriesPreview.Text =
-                $"Boleta: {_serieBoleta} • " +
-                $"Factura: {_serieFactura} • " +
-                $"Interna: {_serieInterna}";
-
-            UpdateSessionHeaderUI();
-
-            MessageBox.Show(
-                "Series actualizadas correctamente.\n\n" +
-                $"Boleta: {_serieBoleta}-{_correlativoBoleta:D6}\n" +
-                $"Factura: {_serieFactura}-{_correlativoFactura:D6}\n" +
-                $"Venta Interna: {_serieInterna}-{_correlativoInterno:D6}",
-                "Configuración Guardada",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-
-            ModalSeriesConfigOverlay.Visibility =
-                Visibility.Collapsed;
+            ModalSeriesConfigOverlay.Visibility = Visibility.Collapsed;
+            MessageBox.Show("La numeración interna se asigna en SQLite. La emisión fiscal no está integrada.");
         }
 
         // =====================================================
@@ -2927,7 +2061,7 @@ if (esDigital && recibido != totalVenta)
                 DateTime? desde,
                 DateTime? hasta)
         {
-            return _completedSales.Where(s =>
+            return _ventasGerencia.Where(s =>
                 FechaEnRango(s.Date, desde, hasta));
         }
 
@@ -2951,7 +2085,7 @@ if (esDigital && recibido != totalVenta)
                 MessageBox.Show(
                     "No se pudo crear el filtro de fechas.");
 
-                actualizar(DateTime.Today, DateTime.Today);
+                actualizar(HoyPeru, HoyPeru);
                 return;
             }
 
@@ -3013,7 +2147,7 @@ if (esDigital && recibido != totalVenta)
             {
                 Width = 130,
                 Height = 32,
-                SelectedDate = DateTime.Today,
+                SelectedDate = HoyPeru,
                 SelectedDateFormat = DatePickerFormat.Short,
 
                 Language =
@@ -3025,7 +2159,7 @@ if (esDigital && recibido != totalVenta)
             {
                 Width = 130,
                 Height = 32,
-                SelectedDate = DateTime.Today,
+                SelectedDate = HoyPeru,
                 SelectedDateFormat = DatePickerFormat.Short,
 
                 Language =
@@ -3057,8 +2191,8 @@ if (esDigital && recibido != totalVenta)
             AgregarCampo("Fecha desde", fechaDesde);
             AgregarCampo("Fecha hasta", fechaHasta);
 
-            DateTime? desdeAplicado = DateTime.Today;
-            DateTime? hastaAplicado = DateTime.Today;
+            DateTime? desdeAplicado = HoyPeru;
+            DateTime? hastaAplicado = HoyPeru;
 
             var txtResultado = new TextBlock
             {
@@ -3155,8 +2289,8 @@ if (esDigital && recibido != totalVenta)
                     if (!nuevaDesde.HasValue &&
                         !nuevaHasta.HasValue)
                     {
-                        nuevaDesde = DateTime.Today;
-                        nuevaHasta = DateTime.Today;
+                        nuevaDesde = HoyPeru;
+                        nuevaHasta = HoyPeru;
                     }
 
                     DateTime? destinoDesde =
@@ -3215,8 +2349,8 @@ if (esDigital && recibido != totalVenta)
                 "Hoy",
                 () =>
                 {
-                    fechaDesde.SelectedDate = DateTime.Today;
-                    fechaHasta.SelectedDate = DateTime.Today;
+                    fechaDesde.SelectedDate = HoyPeru;
+                    fechaHasta.SelectedDate = HoyPeru;
                     AplicarFiltro();
                 });
 
@@ -3229,10 +2363,10 @@ if (esDigital && recibido != totalVenta)
                 () =>
                 {
                     fechaDesde.SelectedDate =
-                        DateTime.Today.AddDays(-6);
+                        HoyPeru.AddDays(-6);
 
                     fechaHasta.SelectedDate =
-                        DateTime.Today;
+                        HoyPeru;
 
                     AplicarFiltro();
                 });
@@ -3243,12 +2377,12 @@ if (esDigital && recibido != totalVenta)
                 {
                     fechaDesde.SelectedDate =
                         new DateTime(
-                            DateTime.Today.Year,
-                            DateTime.Today.Month,
+                            HoyPeru.Year,
+                            HoyPeru.Month,
                             1);
 
                     fechaHasta.SelectedDate =
-                        DateTime.Today;
+                        HoyPeru;
 
                     AplicarFiltro();
                 });
@@ -3330,12 +2464,7 @@ if (esDigital && recibido != totalVenta)
         private void BtnOpenWinRepComprobantes_Click(
             object sender, RoutedEventArgs e)
         {
-            ModalWinRepComprobantesOverlay.Visibility =
-                Visibility.Visible;
-
-            ConfigurarFiltroFechas(
-                DgComprobantes,
-                ActualizarReporteComprobantes);
+            MessageBox.Show("No hay emisión fiscal integrada. Consulte Ventas Internas.");
         }
 
         private void ActualizarReporteComprobantes(
@@ -3458,10 +2587,10 @@ if (esDigital && recibido != totalVenta)
 
             var ranking = ventas
                 .SelectMany(s => s.SoldItems)
-                .GroupBy(i => i.Name)
+                .GroupBy(i => new { i.ProductId, i.Name })
                 .Select(g => new ProductSalesRankingItem
                 {
-                    ProductName = g.Key,
+                    ProductName = g.Key.Name,
 
                     TotalQuantity =
                         g.Sum(x => x.Quantity),
@@ -3507,7 +2636,7 @@ if (esDigital && recibido != totalVenta)
             DateTime? desde,
             DateTime? hasta)
         {
-            var cierres = _shiftCloseHistory
+            var cierres = _cierresGerencia
                 .Where(c =>
                     FechaEnRango(
                         c.ClosedAt,
@@ -3524,496 +2653,6 @@ if (esDigital && recibido != totalVenta)
         {
             ModalWinRepCierresOverlay.Visibility =
                 Visibility.Collapsed;
-        }
-
-        // =====================================================
-        // PERSISTENCIA DE DATOS LOCALES
-        // =====================================================
-
-        public class SalesState
-        {
-            public string Boleta { get; set; } = "B001";
-
-            public string Factura { get; set; } = "F001";
-
-            public int NextBoleta { get; set; } = 1;
-
-            public int NextFactura { get; set; } = 1;
-
-            public int NextInterna { get; set; } = 1;
-
-            public int NextShift { get; set; } = 1;
-
-            public List<CompletedSaleRecord> Sales { get; set; }
-                = new List<CompletedSaleRecord>();
-
-            public List<CashMovementRecord> Movements { get; set; }
-                = new List<CashMovementRecord>();
-
-            public List<ShiftCloseRecord> Closures { get; set; }
-                = new List<ShiftCloseRecord>();
-        }
-
-        private SalesState CaptureState()
-        {
-            return new SalesState
-            {
-                Boleta = _serieBoleta,
-                Factura = _serieFactura,
-                NextBoleta = _correlativoBoleta,
-                NextFactura = _correlativoFactura,
-                NextInterna = _correlativoInterno,
-                NextShift = _shiftCounter,
-                Sales = _completedSales.ToList(),
-                Movements = _currentShiftCashMovements.ToList(),
-                Closures = _shiftCloseHistory.ToList()
-            };
-        }
-
-        private void RestoreState(SalesState state)
-        {
-            _serieBoleta = state.Boleta;
-            _serieFactura = state.Factura;
-
-            _correlativoBoleta = state.NextBoleta;
-            _correlativoFactura = state.NextFactura;
-            _correlativoInterno = state.NextInterna;
-
-            _shiftCounter = state.NextShift;
-
-            _completedSales.Clear();
-
-            foreach (var sale in state.Sales)
-            {
-                _completedSales.Add(sale);
-            }
-
-            _currentShiftCashMovements.Clear();
-
-            foreach (var movement in state.Movements)
-            {
-                _currentShiftCashMovements.Add(movement);
-            }
-
-            _shiftCloseHistory.Clear();
-
-            foreach (var closure in state.Closures)
-            {
-                _shiftCloseHistory.Add(closure);
-            }
-
-            _correlativoBoleta = Math.Max(
-                _correlativoBoleta,
-                NextAfterHistory(_serieBoleta));
-
-            _correlativoFactura = Math.Max(
-                _correlativoFactura,
-                NextAfterHistory(_serieFactura));
-
-            _correlativoInterno = Math.Max(
-                _correlativoInterno,
-                NextAfterHistory(_serieInterna));
-
-            if (_shiftCloseHistory.Count > 0)
-            {
-                _shiftCounter = Math.Max(
-                    _shiftCounter,
-                    checked(
-                        _shiftCloseHistory.Max(
-                            s => s.ShiftNumber) + 1));
-            }
-        }
-
-        // =====================================================
-        // RECUPERAR CORRELATIVOS
-        // =====================================================
-
-        private int NextAfterHistory(string serie)
-        {
-            int max = 0;
-
-            foreach (var sale in _completedSales)
-            {
-                if (sale.SerieCorrelativo.StartsWith(
-                    serie + "-",
-                    StringComparison.Ordinal))
-                {
-                    string numberText =
-                        sale.SerieCorrelativo.Substring(
-                            serie.Length + 1);
-
-                    if (int.TryParse(
-                        numberText,
-                        out int number))
-                    {
-                        max = Math.Max(max, number);
-                    }
-                }
-            }
-
-            return checked(max + 1);
-        }
-
-        // =====================================================
-        // GUARDAR ARCHIVO JSON
-        // =====================================================
-
-        private void SaveState()
-        {
-            string temporaryPath =
-                StatePath + ".tmp";
-
-            string json =
-                JsonSerializer.Serialize(
-                    CaptureState(),
-                    StateOptions);
-
-            File.WriteAllText(
-                temporaryPath,
-                json);
-
-            if (File.Exists(StatePath))
-            {
-                File.Replace(
-                    temporaryPath,
-                    StatePath,
-                    StatePath + ".bak");
-            }
-            else
-            {
-                File.Move(
-                    temporaryPath,
-                    StatePath);
-            }
-        }
-
-        // =====================================================
-        // CARGAR HISTORIAL
-        // =====================================================
-
-        private void LoadSalesState()
-        {
-            try
-            {
-                Directory.CreateDirectory(
-                    Path.GetDirectoryName(StatePath)!);
-
-                _stateLock = new FileStream(
-                    StatePath + ".lock",
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None);
-
-                Closed += (s, e) =>
-                    _stateLock?.Dispose();
-
-                if (_demoMode)
-                {
-                    Title +=
-                        " | DEMOSTRACIÓN - DATOS FICTICIOS";
-                }
-
-                if (File.Exists(StatePath))
-                {
-                    string json =
-                        File.ReadAllText(StatePath);
-
-                    var state =
-                        JsonSerializer.Deserialize<SalesState>(
-                            json,
-                            StateOptions);
-
-                    if (state == null)
-                    {
-                        throw new InvalidDataException(
-                            "El historial se encuentra vacío.");
-                    }
-
-                    if (state.Sales
-                        .GroupBy(s => s.SerieCorrelativo)
-                        .Any(g => g.Count() > 1))
-                    {
-                        throw new InvalidDataException(
-                            "Se encontraron correlativos duplicados.");
-                    }
-
-                    RestoreState(state);
-                }
-                else
-                {
-                    if (_demoMode)
-                    {
-                        SeedDemoSales();
-                    }
-
-                    SaveState();
-                }
-
-                _stateReady = true;
-            }
-            catch (Exception ex)
-            {
-                _stateReady = false;
-
-                MessageBox.Show(
-                    "No se pudo cargar el historial de ventas.\n\n" +
-                    "Se bloquearán los registros para evitar duplicidades.\n\n" +
-                    ex.Message,
-                    "Error de Almacenamiento",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
-        }
-
-        private bool CommitState(Action change)
-        {
-            if (!_stateReady)
-            {
-                MessageBox.Show(
-                    "El historial no está disponible. " +
-                    "No se registró ningún cambio.");
-
-                return false;
-            }
-
-            string? before = null;
-
-            try
-            {
-                before = JsonSerializer.Serialize(
-                    CaptureState(),
-                    StateOptions);
-
-                change();
-                SaveState();
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                if (before != null)
-                {
-                    try
-                    {
-                        var previous =
-                            JsonSerializer.Deserialize<SalesState>(
-                                before,
-                                StateOptions);
-
-                        if (previous != null)
-                        {
-                            RestoreState(previous);
-                        }
-                        else
-                        {
-                            _stateReady = false;
-                        }
-                    }
-                    catch
-                    {
-                        _stateReady = false;
-                    }
-                }
-
-                MessageBox.Show(
-                    "No se pudo guardar el registro.\n\n" +
-                    ex.Message,
-                    "Error de Almacenamiento",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-
-                return false;
-            }
-        }
-
-        // =====================================================
-        // DATOS FICTICIOS DEL 23 AL 28 DE NOVIEMBRE DE 2026
-        // CORREGIDOS CON IGV INCLUIDO
-        // =====================================================
-
-        private void SeedDemoSales()
-        {
-            string[] types =
-            {
-                "Boleta",
-                "Factura",
-                InternalType,
-                "Boleta",
-                "Boleta",
-                "Factura",
-                InternalType,
-                "Boleta"
-            };
-
-            string[] methods =
-            {
-                "Efectivo",
-                "Tarjeta",
-                "Yape / Plin"
-            };
-
-            string[] customers =
-            {
-                "Cliente Demo María",
-                "Cliente Demo Carlos",
-                "Cliente Demo Lucía",
-                "Cliente Demo Jorge",
-                "Cliente Demo Ana",
-                "Cliente Demo Luis",
-                "Cliente Demo Valeria",
-                "Cliente Demo Diego"
-            };
-
-            for (int day = 23; day <= 28; day++)
-            {
-                for (int i = 0; i < types.Length; i++)
-                {
-                    string type = types[i];
-
-                    string number;
-
-                    if (type == "Boleta")
-                    {
-                        number =
-                            $"{_serieBoleta}-{_correlativoBoleta++:D6}";
-                    }
-                    else if (type == "Factura")
-                    {
-                        number =
-                            $"{_serieFactura}-{_correlativoFactura++:D6}";
-                    }
-                    else
-                    {
-                        number =
-                            $"{_serieInterna}-{_correlativoInterno++:D6}";
-                    }
-
-                    var items = new List<CartItem>();
-
-                    var products = new[]
-                    {
-                        _allProducts[
-                            (day + i) % _allProducts.Count],
-
-                        _allProducts[
-                            (day + i + 3) % _allProducts.Count]
-                    };
-
-                    foreach (var product in products)
-                    {
-                        items.Add(new CartItem
-                        {
-                            ProductId = product.Id,
-                            Name = product.Name,
-                            UnitPrice = product.Price,
-                            Quantity = 1 + (i % 2)
-                        });
-                    }
-
-                    // Precios finales con IGV incluido.
-
-                    decimal subtotal = Moneda(
-                        items.Sum(v => v.LineTotal));
-
-                    const decimal tasaDemo = 18m;
-
-                    decimal baseImponible = Moneda(
-                        subtotal /
-                        (1m + tasaDemo / 100m));
-
-                    decimal igv =
-                        subtotal - baseImponible;
-
-                    string method =
-                        methods[
-                            (day + i) % methods.Length];
-
-                    decimal tip =
-                        method == "Tarjeta" && i % 2 == 0
-                        ? 2m
-                        : 0m;
-
-                    string customerName =
-                        type == "Factura"
-                        ? $"EMPRESA DEMO {day}-{i + 1}"
-                        : customers[i];
-
-                    _completedSales.Add(
-                        new CompletedSaleRecord
-                        {
-                            Date = new DateTime(
-                                2026, 11, day, 9, 0, 0)
-                                .AddMinutes(i * 25),
-
-                            DocType = type,
-
-                            SerieCorrelativo = number,
-
-                            DocNumber = "DEMO",
-
-                            ClientName = customerName,
-
-                            PaymentMethod = method,
-
-                            GrossAmount = subtotal,
-
-                            DiscountPercent = 0m,
-
-                            DiscountAmount = 0m,
-
-                            IgvPercent = tasaDemo,
-
-                            TaxableBase = baseImponible,
-
-                            TaxAmount = igv,
-
-                            // No volver a sumar el IGV.
-
-                            Total = subtotal,
-
-                            TipAmount = tip,
-
-                            SoldItems = items,
-
-                            IsClosedInShift = day < 28
-                        });
-                }
-
-                if (day < 28)
-                {
-                    var daily = _completedSales
-                        .Where(s =>
-                            s.Date.Date ==
-                            new DateTime(2026, 11, day))
-                        .ToList();
-
-                    _shiftCloseHistory.Add(
-                        new ShiftCloseRecord
-                        {
-                            ShiftNumber = _shiftCounter++,
-
-                            CashierName = "Cajero DEMO",
-
-                            ClosedAt = new DateTime(
-                                2026, 11, day, 13, 0, 0),
-
-                            TotalSales =
-                                daily.Sum(s => s.Total),
-
-                            TotalTips =
-                                daily.Sum(s => s.TipAmount),
-
-                            CashIn = 0m,
-
-                            CashOut = 0m,
-
-                            FinalDrawer = daily
-                                .Where(s =>
-                                    s.PaymentMethod == "Efectivo")
-                                .Sum(s => s.Total)
-                        });
-                }
-            }
         }
 
         // =====================================================
@@ -4140,7 +2779,7 @@ if (esDigital && recibido != totalVenta)
 
                 s.GrandTotal,
 
-                _demoMode ? "DEMO" : "LOCAL"
+                "SQLITE"
             });
 
             ExportExcel(
@@ -4225,11 +2864,14 @@ if (esDigital && recibido != totalVenta)
                 "Turno",
                 "Cajero",
                 "Fecha y Hora",
-                "Total Ventas PEN",
-                "Propinas PEN",
+                "Ventas confirmadas actuales PEN",
+                "Propinas actuales PEN",
                 "Ingresos PEN",
                 "Egresos PEN",
-                "Efectivo Final PEN"
+                "Fondo inicial PEN",
+                "Efectivo esperado PEN",
+                "Efectivo contado PEN",
+                "Diferencia PEN"
             };
 
             var data = registros.Select(s => new object[]
@@ -4241,7 +2883,7 @@ if (esDigital && recibido != totalVenta)
                 s.TotalTips,
                 s.CashIn,
                 s.CashOut,
-                s.FinalDrawer
+                s.InitialDrawer, s.ExpectedDrawer, s.FinalDrawer, s.Difference
             });
 
             ExportExcel(
@@ -4272,7 +2914,6 @@ if (esDigital && recibido != totalVenta)
                 AddExtension = true,
 
                 FileName =
-                    (_demoMode ? "DEMO_" : "") +
                     name + ".xlsx"
             };
 
@@ -4461,7 +3102,7 @@ if (esDigital && recibido != totalVenta)
 
                         new XAttribute(
                             "name",
-                            _demoMode ? "DEMO" : "Reporte"),
+                            "Reporte"),
 
                         new XAttribute(
                             "sheetId", "1"),
@@ -4619,6 +3260,10 @@ if (esDigital && recibido != totalVenta)
 
         public decimal Price { get; set; }
 
+        public int Stock { get; set; }
+
+        public string StockText => $"Stock: {Stock}";
+
         public string Category { get; set; }
             = string.Empty;
 
@@ -4710,6 +3355,7 @@ if (esDigital && recibido != totalVenta)
 
     public class Customer
     {
+        public int? ClienteId { get; set; }
         public string FullName { get; set; }
             = string.Empty;
 
@@ -4734,6 +3380,7 @@ if (esDigital && recibido != totalVenta)
     public class SaleSession
     {
         public int SessionId { get; set; }
+        public int? BorradorId { get; set; }
 
         public bool IsTakeaway { get; set; }
             = false;
@@ -4934,6 +3581,9 @@ if (esDigital && recibido != totalVenta)
         public decimal CashOut { get; set; }
 
         public decimal FinalDrawer { get; set; }
+        public decimal InitialDrawer { get; set; }
+        public decimal ExpectedDrawer { get; set; }
+        public decimal Difference { get; set; }
 
         public string ShiftTitle =>
             $"Turno #{ShiftNumber}";

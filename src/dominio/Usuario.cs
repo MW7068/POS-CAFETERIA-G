@@ -60,4 +60,5 @@ public class Usuario
     }
 
     public void Desactivar() => Activo = false;
+    public void Reactivar() => Activo = true;
 }
